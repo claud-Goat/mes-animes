@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219174815';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219175722';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -601,10 +601,19 @@ function importInfo(ok, total) {
   $('manyInfo').textContent = `${ok} sur ${total} ajouté${ok > 1 ? 's' : ''}` + (importDup ? `, ${importDup} déjà dans ta liste` : '') + (left ? `, ${left} à vérifier ci-dessous.` : '.');
 }
 let importOk = 0, importDup = 0, importTotal = 0;
+// « Effacer » empties the pasted list and its results, to start a new one. Not while a list is being added.
+const canClear = () => { $('manyClear').disabled = importing || !($('manyText').value.trim() || $('manyOut').innerHTML); };
+$('manyText').addEventListener('input', canClear);
+$('manyClear').addEventListener('click', () => {
+  if (importing) return;
+  for (const k of Object.keys(fixes)) delete fixes[k];
+  $('manyText').value = ''; $('manyOut').innerHTML = ''; $('manyInfo').textContent = '';
+  canClear(); $('manyText').focus();
+});
 $('manyGo').addEventListener('click', async () => {
   if (importing) return;
   const lines = $('manyText').value.split(/\n/).map(l => l.trim()).filter(Boolean); if (!lines.length) return;
-  importing = true; $('manyGo').disabled = true;
+  importing = true; $('manyGo').disabled = true; canClear();
   for (const k of Object.keys(fixes)) delete fixes[k];
   const rows = lines.map(parseLine).filter(r => r.title);
   $('manyOut').innerHTML = rows.map((r, i) => `<div id="mi${i}">${esc(r.title)} <span class="muted">en attente</span></div>`).join('');
@@ -623,7 +632,7 @@ $('manyGo').addEventListener('click', async () => {
   importInfo(importOk, importTotal);
   $('manyOut').querySelector('.fix')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   if (importOk + importDup === rows.length) $('manyText').value = '';
-  importing = false; $('manyGo').disabled = false;
+  importing = false; $('manyGo').disabled = false; canClear();
 });
 $('manyOut').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
