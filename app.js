@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219200558';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219204446';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -910,6 +910,7 @@ function drawThemeSheet() {
 { const t = LS.get('ma.theme', ''); if (t) document.documentElement.dataset.theme = t; }
 $('themeBtn').addEventListener('click', () => { drawThemeSheet(); openSheet($('theme')); });
 $('theme').addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) { shut($('theme')); return; }
   const p = e.target.closest('[data-pal]'), m = e.target.closest('[data-mode]');
   if (p) LS.set('ma.pal', p.dataset.pal);
   if (m) { LS.set('ma.theme', m.dataset.mode); if (m.dataset.mode) document.documentElement.dataset.theme = m.dataset.mode; else delete document.documentElement.dataset.theme; }
