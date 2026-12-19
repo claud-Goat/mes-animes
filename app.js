@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219192158';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219195958';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -117,11 +117,23 @@ const baseName = t => norm(t).replace(/\b(19|20)\d\d\b/g, ' ').replace(/\b(\d+(s
   .replace(/\s+(\d+|ii|iii|iv|v)$/, '').replace(/\s+/g, ' ').trim();
 const apart = (a, b) => !!(a && b && SERIES.has(a.format) && SERIES.has(b.format) && (a.episodes || 0) >= 100 && b.status !== 'NOT_YET_RELEASED'
   && baseName(a.title) !== baseName(b.title) && baseName(a.romaji) !== baseName(b.romaji));
-const allLinks = m => (m?.rel || []).filter(r => MAIN.has(r.f)).map(r => r.id);
-const links = m => (m?.rel || []).filter(r => MAIN.has(r.f) && !(r.t === 'SEQUEL' ? apart(m, media[r.id]) : apart(media[r.id], m))).map(r => r.id);
+// A one-off special filed by AniList as the start of a very long series (MONSTERS before ONE PIECE) is
+// another work: it is not part of that series at all.
+// Episodes of a season so far: a long series still on air (ONE PIECE) has no total yet.
+const span = x => x.episodes || (x.next?.episode ? x.next.episode - 1 : 0);
+const stray = (a, b) => !!(a && b && Math.max(span(a), span(b)) >= 100
+  && [a, b].some(x => x.format !== 'TV' && (x.episodes || 99) <= 3)
+  && baseName(a.title) !== baseName(b.title) && baseName(a.romaji) !== baseName(b.romaji));
+const allLinks = m => (m?.rel || []).filter(r => MAIN.has(r.f) && !stray(m, media[r.id])).map(r => r.id);
+const links = m => (m?.rel || []).filter(r => MAIN.has(r.f) && !stray(m, media[r.id]) && !(r.t === 'SEQUEL' ? apart(m, media[r.id]) : apart(media[r.id], m))).map(r => r.id);
 // A list saved before such a cut (or before a sequel came out) has its entries on one part only: each other
 // part gets « À regarder » so that it stays in the list as its own card.
 async function keepParts() {
+  // Such a special that came along with its series when the series was added leaves the list.
+  for (const id of Object.keys(entries).map(Number)) {
+    const m = media[id]; if (!m || m.format === 'TV' || span(m) > 3) continue;
+    if ((m.rel || []).some(r => stray(m, media[r.id]) && (entries[r.id] || allLinks(media[r.id]).some(x => entries[x]))) && !allLinks(m).some(x => entries[x])) await removeEntry(id).catch(() => {});
+  }
   const done = new Set();
   for (const id of Object.keys(entries).map(Number)) {
     if (done.has(id)) continue;
@@ -329,6 +341,12 @@ function card(g) {
   return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g)}
     <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${onCR(g) ? '<span class="tag cr">Crunchyroll</span>' : ''}</div></div></button>`;
 }
+const catShut = new Set(LS.get('ma.catShut', []));
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!d.matches?.('details.cat')) return;
+  if (d.open) catShut.delete(d.dataset.cat); else catShut.add(d.dataset.cat);
+  LS.set('ma.catShut', [...catShut]);
+}, true);
 function render() {
   const all = buildGroups(), cnt = Object.fromEntries(CATS.map(c => [c.k, 0]));
   for (const g of all) cnt[g.cat]++;
@@ -358,8 +376,10 @@ function render() {
     const gs = visible(), cats = filter === 'all' ? CATS : CATS.filter(c => c.k === filter);
     $('board').innerHTML = cats.map(c => {
       const xs = gs.filter(g => g.cat === c.k); if (!xs.length && filter === 'all') return '';
-      return `<section class="cat" style="--c:var(--c-${c.k})"><div class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><small>${c.d}</small></div>
-      ${xs.length ? `<div class="grid">${xs.map(card).join('')}</div>` : "<p class=\"muted\">Rien ici pour l'instant.</p>"}</section>`;
+      const body = xs.length ? `<div class="grid">${xs.map(card).join('')}</div>` : "<p class=\"muted\">Rien ici pour l'instant.</p>";
+      // In « Tout » each category folds away (and stays folded), so the list stays short.
+      if (filter === 'all') return `<details class="cat" data-cat="${c.k}" style="--c:var(--c-${c.k})" ${catShut.has(c.k) ? '' : 'open'}><summary class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><span class="chev" aria-hidden="true"></span><small>${c.d}</small></summary>${body}</details>`;
+      return `<section class="cat" style="--c:var(--c-${c.k})"><div class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><small>${c.d}</small></div>${body}</section>`;
     }).join('') || '<p class="empty muted">Aucun animé ne correspond à ta recherche.</p>';
   }
   setSync();
@@ -404,9 +424,10 @@ function drawDetail() {
       <div class="seasons">${g.seasons.map(s => {
         const n = epsOut(s.m), p = epsSeenOf(s);
         const sub = [s.m.title !== g.title ? s.m.title : '', s.m.year, s.m.episodes ? s.m.episodes + ' épisode' + (s.m.episodes > 1 ? 's' : '') : '', n > 1 && p && !s.seen ? `${p} vu${p > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
-        const tag = s.st === 'ann' ? 'Annoncée' + (fmtStart(s.m.start) ? '<br>' + esc(fmtStart(s.m.start)) : '') : s.st === 'air' ? 'En diffusion' + (s.m.next ? `<br>ép. ${s.m.next.episode} le ${esc(fmtDate(s.m.next.airingAt))}` : '') : '';
+        // Under the title, on a line of its own: a column at the right was too narrow on a phone.
+        const tag = s.st === 'ann' ? (s.m.format === 'MOVIE' ? 'Annoncé' : 'Annoncée') + (fmtStart(s.m.start) ? ' pour ' + esc(fmtStart(s.m.start)) : '') : s.st === 'air' ? 'En diffusion' + (s.m.next ? `, ép. ${s.m.next.episode} le ${esc(fmtDate(s.m.next.airingAt))}` : '') : '';
         return `<div class="sea"><label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-mid="${s.m.id}" ${s.seen ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''} aria-label="${esc(s.label)} vue">
-        ${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="" loading="lazy">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc(sub)}</span></span><span class="st">${tag}</span></label>
+        ${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="" loading="lazy">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc(sub)}</span>${tag ? `<span class="st">${tag}</span>` : ''}</span></label>
         ${n > 1 ? `<details class="eps" data-eps="${s.m.id}" ${openEps.has(s.m.id) ? 'open' : ''}><summary>Épisodes vus : <b>${p} sur ${n}</b><span class="chev" aria-hidden="true"></span></summary>
           <div class="epgrid" role="group" aria-label="Épisodes de ${esc(s.label)}">${Array.from({ length: n }, (_, k) => `<button type="button" class="ep ${k < p ? 'on' : ''}" data-ep="${k + 1}" data-emid="${s.m.id}" aria-pressed="${k < p}" aria-label="Épisode ${k + 1}">${k + 1}</button>`).join('')}</div>
           <p class="muted" style="margin:6px 0 0;font-size:13px">Touche le dernier épisode que tu as vu : ceux d'avant se cochent aussi.</p></details>` : ''}</div>`;
@@ -849,6 +870,54 @@ $('recOut').addEventListener('click', async e => {
   catch { t.disabled = false; t.textContent = 'Ajouter à « À regarder »'; }
 });
 
+/* ---------- theme: colour and light / dark ---------- */
+// « Selon l'animé » takes the colour of the anime at the top (AniList gives one per poster), like Spotify.
+const PALS = [
+  { k: 'paille', l: 'Paille (comme le logo)', c: '#E8B84A' },
+  { k: 'orange', l: 'Orange', c: '#FF7A3D' },
+  { k: 'rouge', l: 'Rouge ruban', c: '#E0483D' },
+  { k: 'rose', l: 'Violet et rose', c: '#B47CFF' },
+  { k: 'cyan', l: 'Bleu lagon', c: '#3CC4E8' },
+];
+const MODES = [{ k: '', l: 'Comme le téléphone' }, { k: 'dark', l: 'Sombre' }, { k: 'light', l: 'Clair' }];
+const PAL_HEX = { paille: '#E8B84A', orange: '#FF7A3D', rouge: '#E0483D', rose: '#B47CFF', cyan: '#3CC4E8' };
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+function hexRgb(h) { const m = /^#?([\da-f]{6})$/i.exec(h || ''); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+const lum = ([r, g, b]) => { const f = v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const toHex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+// Make a colour readable: bright enough on black in dark mode, deep enough on white in light mode.
+function fitColor(hex, dark) {
+  let c = hexRgb(hex) || [139, 108, 255];
+  for (let i = 0; i < 12 && (dark ? lum(c) < 0.18 : lum(c) > 0.45); i++) c = mix(c, dark ? [255, 255, 255] : [0, 0, 0], 0.12);
+  return c;
+}
+function applyTheme() {
+  const pal = PAL_HEX[LS.get('ma.pal', 'paille')] ? LS.get('ma.pal', 'paille') : 'paille', d = isDark(), root = document.documentElement.style;
+  const c = fitColor(PAL_HEX[pal], d);
+  root.setProperty('--shu', toHex(c));
+  root.setProperty('--on-shu', lum(c) > 0.32 ? '#1d1404' : '#fff');
+  
+  root.setProperty('--glow', toHex(mix(c, d ? [11, 11, 15] : [246, 246, 248], d ? 0.75 : 0.85)));
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', d ? '#081A30' : '#12355E');
+  $('themeBtn').innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor"/></svg>';
+}
+function drawThemeSheet() {
+  const pal = PAL_HEX[LS.get('ma.pal', 'paille')] ? LS.get('ma.pal', 'paille') : 'paille', mode = LS.get('ma.theme', '');
+  $('pals').innerHTML = PALS.map(p => `<button type="button" class="pal" role="radio" aria-checked="${p.k === pal}" data-pal="${p.k}"><span style="background:${p.c}"></span>${esc(p.l)}</button>`).join('');
+  $('modes').innerHTML = MODES.map(m => `<button type="button" class="chip" role="radio" aria-pressed="${m.k === mode}" aria-checked="${m.k === mode}" data-mode="${m.k}">${m.l}</button>`).join('');
+}
+{ const t = LS.get('ma.theme', ''); if (t) document.documentElement.dataset.theme = t; }
+$('themeBtn').addEventListener('click', () => { drawThemeSheet(); openSheet($('theme')); });
+$('theme').addEventListener('click', e => {
+  const p = e.target.closest('[data-pal]'), m = e.target.closest('[data-mode]');
+  if (p) LS.set('ma.pal', p.dataset.pal);
+  if (m) { LS.set('ma.theme', m.dataset.mode); if (m.dataset.mode) document.documentElement.dataset.theme = m.dataset.mode; else delete document.documentElement.dataset.theme; }
+  if (p || m) { applyTheme(); drawThemeSheet(); }
+});
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+applyTheme();
+
 /* ---------- account ---------- */
 const authUrl = () => clientId ? `https://anilist.co/api/v2/oauth/authorize?client_id=${encodeURIComponent(clientId)}&response_type=token` : '';
 // One-tap login works where AniList can send the code straight back: the app's own address, HOME.
@@ -912,7 +981,7 @@ $('account').addEventListener('click', async e => {
 // back gesture — a swipe from the left or right edge — closes it instead of leaving the app.
 let depth = 0, ignorePop = false, pickedStep = false;
 if (history.state?.sheet) history.replaceState(null, '');   // a reload leaves no sheet open
-const SHEETS = () => [$('detail'), $('add'), $('account')];
+const SHEETS = () => [$('detail'), $('add'), $('account'), $('theme')];
 function openSheet(d) {
   if (d.open) return;
   d.classList.remove('closing'); d.style.transform = '';
@@ -979,7 +1048,7 @@ CapApp?.addListener?.('backButton', () => {
 let toastT;
 function toast(msg) { $('toastMsg').textContent = msg; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 3800); }
 document.addEventListener('click', e => {
-  const c = e.target.closest('.card'); if (c) { openDetail(c.dataset.root); return; }
+  const c = e.target.closest('.card,[data-hero]'); if (c) { openDetail(c.dataset.root || c.dataset.hero); return; }
   const f = e.target.closest('[data-f]');
   if (f) {
     const was = filter; filter = f.dataset.f === 'list' ? listFilter : f.dataset.f; if (filter !== 'discover') listFilter = filter; render();

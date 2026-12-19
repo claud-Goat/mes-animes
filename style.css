@@ -241,3 +241,45 @@ body.discover .recs{margin-top:0;border-top:0;background:transparent;padding-top
   body{padding-bottom:calc(56px + var(--safe-b))}
   #toast{bottom:calc(76px + var(--safe-b))}
 }
+
+/* ---------- Theme « Paille sur océan »: deep sea blue, straw gold for actions, the ribbon red for what you watch ---------- */
+:root{--shu:#E8B84A;--on-shu:#2A1E05;
+--ai:light-dark(#12355E,#081A30);
+--bg:light-dark(#F4F1E8,#0B1A2E);--ink:light-dark(#14202F,#EEF2F8);--soft:light-dark(#5E6B7D,#9FB0C8);
+--paper:light-dark(#FFFFFF,#12253D);--line:light-dark(#E3DCC9,#213A5A);
+--fuji:light-dark(#1F6E9C,#6CC3EE);
+--c-watching:light-dark(#C8342B,#EF5A4E);--c-waiting:var(--fuji);--c-todo:light-dark(#8C8A80,#6E7F96);--c-done:light-dark(#4F6A8A,#A9BAD0)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+.btn.main{background:var(--shu);border-color:var(--shu);color:var(--on-shu)}
+.acts .btn.icon{flex:none;width:46px;padding:0;border-color:rgba(255,255,255,.3);color:#fff}
+.btn.icon svg{width:20px;height:20px}
+.chip[aria-pressed="true"]{background:var(--shu);border-color:var(--shu);color:var(--on-shu)}
+.bottomnav{background:var(--ai)!important}
+.bottomnav button[aria-pressed=true]::before{background:var(--shu)!important}
+/* Logo */
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:1em;height:1em;flex:none;border-radius:22%}
+/* Theme sheet */
+.thh{font-family:var(--sans);font-size:15px;margin:6px 0 10px}
+.pals{display:grid;gap:8px;margin-bottom:18px}
+.pal{display:flex;align-items:center;gap:12px;min-height:52px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--paper);font-weight:700;text-align:start}
+.pal span{width:26px;height:26px;border-radius:50%;flex:none}
+.pal[aria-checked=true]{border-color:var(--shu);box-shadow:inset 0 0 0 1px var(--shu)}
+.modes{display:flex;flex-wrap:wrap;gap:8px}
+/* Season status under the title */
+.season .st{display:block;margin:2px 0 0;text-align:start}
+/* Search on its own line, the two menus side by side */
+.bar2 .search{flex:1 1 100%}
+.bar2 select{flex:1 1 0;min-width:0}
+/* Foldable categories in « Tout » */
+details.cat{margin:22px 0 30px}
+details.cat>summary{list-style:none;cursor:pointer;-webkit-tap-highlight-color:transparent;min-height:48px;align-items:center}
+details.cat>summary::-webkit-details-marker{display:none}
+details.cat>summary .chev{margin-inline-start:auto;align-self:center}
+details.cat[open]>summary .chev{transform:translateY(4px) rotate(225deg)}
+details.cat:not([open])>summary small{display:none}
+details.cat:not([open]){margin:6px 0;border-bottom:1px solid var(--line)}
+details.cat::details-content{transition:content-visibility 200ms allow-discrete,opacity 200ms var(--ease-out);opacity:0}
+details.cat[open]::details-content{opacity:1}
+@media(prefers-reduced-motion:reduce){details.cat::details-content{transition:none}}
