@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219174405';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219174455';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -830,8 +830,6 @@ if (back) {
   history.replaceState(null, '', location.pathname + location.search);
   render(); connect(back).catch(err => { syncErr = err.code === 'auth' ? 'AniList a refusé la connexion : touche ici pour réessayer.' : errText(err); setSync(); toast(syncErr); });
 } else { render(); pull(true); }
-})();
-
 /* ---------- updates ---------- */
 // Android keeps the app alive in the background, so reopening it shows the same page without loading anything.
 // Each time the app comes back to the front (and every 30 minutes), it asks for version.json, never from the
@@ -857,3 +855,4 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 SHEETS().forEach(d => d.addEventListener('close', () => setTimeout(reloadIfCalm, 400)));
 setInterval(checkVersion, 30 * 60e3);
 checkVersion();
+})();
