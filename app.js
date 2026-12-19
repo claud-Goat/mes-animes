@@ -291,7 +291,11 @@ function render() {
 }
 
 /* ---------- detail ---------- */
-function openDetail(root) { openRoot = +root; drawDetail(); openSheet($('detail')); }
+// Sections of the sheet that fold away. Which ones are open is remembered for every sheet.
+const secOpen = { seasons: true, info: false, where: true, notes: false, ...LS.get('ma.sections', {}) };
+let sumOpen = false;
+const sec = (key, title, sub, body) => `<details class="sec" data-sec="${key}" ${secOpen[key] ? 'open' : ''}><summary><span class="sec-t">${title}</span><span class="sec-s">${esc(sub)}</span><span class="chev" aria-hidden="true"></span></summary><div class="sec-b">${body}</div></details>`;
+function openDetail(root) { if (+root !== openRoot) sumOpen = false; openRoot = +root; drawDetail(); openSheet($('detail')); fitSum(); }
 function drawDetail() {
   const g = buildGroups().find(x => x.root === openRoot), d = $('detail');
   if (!g) { shut(d); return; }
@@ -313,31 +317,38 @@ function drawDetail() {
     <button class="x" type="button" data-close aria-label="Fermer">×</button></div>
   <div class="db" style="--c:var(--c-${g.cat})">
     <div class="row"><span class="pill">${CAT[g.cat].l}</span><span class="muted">${esc(badge(g))}</span></div>
-    ${desc ? `<div><p style="margin:0;white-space:pre-line">${esc(desc)}</p><p class="muted" style="margin:6px 0 0">Résumé d'AniList, en anglais. <a href="https://translate.google.com/?sl=en&tl=fr&op=translate&text=${encodeURIComponent(desc.slice(0, 1400))}" target="_blank" rel="noopener">Le traduire en français</a></p></div>` : ''}
-    <div><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">Saisons</h3>
-      ${g.rel.length > 1 ? '<div class="row"><button class="btn sm ghost" type="button" id="dAll">Tout cocher</button></div>' : ''}</div>
+    ${desc ? `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum">${esc(desc)}</p>
+      <div class="sum-more"><a class="muted" href="https://translate.google.com/?sl=en&tl=fr&op=translate&text=${encodeURIComponent(desc.slice(0, 1400))}" target="_blank" rel="noopener">Traduire en français</a>
+      <button class="more" type="button" id="dMore" aria-expanded="${sumOpen}" aria-controls="dSum" hidden>${sumOpen ? 'Réduire' : 'Lire la suite'}</button></div></div>` : ''}
+    <div class="secs">
+    ${sec('seasons', 'Saisons', `${g.seenN} sur ${g.rel.length} vue${g.seenN > 1 ? 's' : ''}`, `
+      ${g.rel.length > 1 ? '<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn sm ghost" type="button" id="dAll">Tout cocher</button></div>' : ''}
       <div class="seasons">${g.seasons.map(s => {
         const sub = [s.m.title !== g.title ? s.m.title : '', s.m.year, s.m.episodes ? s.m.episodes + ' épisodes' : ''].filter(Boolean).join(', ');
         const tag = s.st === 'ann' ? 'Annoncée' + (fmtStart(s.m.start) ? '<br>' + esc(fmtStart(s.m.start)) : '') : s.st === 'air' ? 'En diffusion' + (s.m.next ? `<br>ép. ${s.m.next.episode} le ${esc(fmtDate(s.m.next.airingAt))}` : '') : '';
         return `<label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-mid="${s.m.id}" ${s.seen ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''} aria-label="${esc(s.label)} vue">
         ${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="" loading="lazy">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc(sub)}</span></span><span class="st">${tag}</span></label>`;
-      }).join('')}</div>
-      <p class="legend">La frise sous l'affiche : barre pleine, saison vue ; à moitié pleine, saison en cours de diffusion pas encore cochée ; vide, sortie mais pas vue ; en tirets, annoncée ; en pointillés, suite probable mais pas encore annoncée.</p>
+      }).join('')}</div>`)}
+    ${sec('info', 'Infos', nextTxt, `
+      <dl class="info">
+        <dt>Suite</dt><dd>${esc(nextTxt)}</dd>
+        <dt>Catégorie</dt><dd>${esc(g.genres.join(', ') || 'Inconnue')}</dd>
+      </dl>
+      <p class="legend">La frise sous l'affiche : barre pleine, saison vue ; à moitié pleine, saison en cours de diffusion pas encore cochée ; vide, sortie mais pas vue ; en tirets, annoncée ; en pointillés, suite probable mais pas encore annoncée.</p>`)}
+    ${sec('where', 'Où regarder', where.length ? where.map(w => w.site).join(', ') : 'Aucune plateforme connue', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
+      <p class="muted" style="margin:8px 0 0">La VF et les sous-titres dépendent de la plateforme et de ton pays : vérifie sur la page de l'animé.</p>` : '<p class="muted" style="margin:0">Aucune plateforme de streaming connue pour cet animé.</p>')}
+    ${sec('notes', 'Mes notes', (entries[noteMid]?.notes || '').split('\n')[0] || 'Aucune note', `<textarea id="dNotes" data-mid="${noteMid}" aria-label="Mes notes" placeholder="Où j'en suis, mon avis…"></textarea>`)}
     </div>
-    <dl class="info">
-      <dt>Suite</dt><dd>${esc(nextTxt)}</dd>
-      <dt>Catégorie</dt><dd>${esc(g.genres.join(', ') || 'Inconnue')}</dd>
-    </dl>
-    <div><h3>Où regarder</h3>${where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
-      <p class="muted" style="margin:8px 0 0">La VF et les sous-titres dépendent de la plateforme et de ton pays : vérifie sur la page de l'animé.</p>` : '<p class="muted" style="margin:0">Aucune plateforme de streaming connue pour cet animé.</p>'}</div>
-    <div><h3><label for="dNotes">Mes notes</label></h3><textarea id="dNotes" data-mid="${noteMid}" placeholder="Où j'en suis, mon avis…"></textarea></div>
     <div class="row">
       <a class="btn sm ghost" href="${esc(rootM?.url || 'https://anilist.co')}" target="_blank" rel="noopener">Voir sur AniList</a>
       <button class="btn sm ghost" type="button" id="dDel" style="margin-inline-start:auto">Retirer de ma liste</button>
     </div>
   </div>`;
   const n = $('dNotes'); n.value = focused ? old : (entries[noteMid]?.notes || ''); if (focused) n.focus();
+  fitSum();
 }
+// « Lire la suite » shows only when the summary is really cut (measured once the sheet is on screen).
+function fitSum() { const sm = $('dSum'); if (sm && sm.clientHeight) $('dMore').hidden = !sumOpen && sm.scrollHeight <= sm.clientHeight + 2; }
 let noteT;
 $('detail').addEventListener('input', e => {
   if (e.target.id !== 'dNotes') return;
@@ -349,8 +360,21 @@ async function saveNote(mid, v) {
   try { await saveEntry(mid, e ? { notes: v } : { status: 'PLANNING', progress: 0, notes: v }); } catch { }
 }
 $('detail').addEventListener('change', e => { const t = e.target; if (t.dataset.mid && t.type === 'checkbox') toggleSeason(openRoot, +t.dataset.mid, t.checked); });
+$('detail').addEventListener('toggle', e => {
+  const k = e.target.dataset?.sec; if (!k) return;
+  secOpen[k] = e.target.open; LS.set('ma.sections', secOpen);
+}, true);
 $('detail').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'dMore') {
+    // Unfold or fold the summary, its height eased from what it was to what it becomes.
+    const p = $('dSum'), h0 = p.getBoundingClientRect().height;
+    sumOpen = !sumOpen; p.parentElement.classList.toggle('open', sumOpen);
+    t.textContent = sumOpen ? 'Réduire' : 'Lire la suite'; t.setAttribute('aria-expanded', sumOpen);
+    const h1 = p.getBoundingClientRect().height;
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) p.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    return;
+  }
   if (t.dataset.close != null) { shut($('detail')); return; }
   if (t.id === 'dAll') {
     const g = buildGroups().find(x => x.root === openRoot); if (!g) return;

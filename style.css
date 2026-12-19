@@ -173,3 +173,22 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 #toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 @media(prefers-reduced-motion:reduce){#toast,#toast.show{transform:translate(-50%,0)}}
 .cand .have{color:var(--shu);font-weight:700;font-size:12px}
+/* Folding sections of the sheet */
+.secs{display:grid;border-bottom:1px solid var(--line)}
+.sec{border-top:1px solid var(--line);interpolate-size:allow-keywords}
+.sec summary{list-style:none;display:flex;align-items:center;gap:12px;min-height:56px;padding:4px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sec summary::-webkit-details-marker{display:none}
+.sec-t{font-family:var(--serif);font-weight:800;font-size:19px;flex:none}
+.sec-s{flex:1;color:var(--soft);font-size:14px;text-align:end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 150ms var(--ease-out)}
+.sec[open] .sec-s{opacity:0}
+.chev{flex:none;width:9px;height:9px;margin:0 6px 4px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);transition:transform 200ms var(--ease-out)}
+.sec[open] .chev{transform:translateY(4px) rotate(225deg)}
+.sec::details-content{height:0;overflow:clip;transition:height 200ms var(--ease-out),content-visibility 200ms allow-discrete}
+.sec[open]::details-content{height:auto}
+.sec-b{padding:2px 0 20px}
+.sum .sumtxt{margin:0;white-space:pre-line;overflow:hidden}
+.sum:not(.open) .sumtxt{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.sum-more{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px}
+.sum-more a{font-size:13px}
+.more{background:none;border:0;padding:0 2px;min-height:40px;color:var(--shu);font-weight:700;font-size:15px}
+@media(prefers-reduced-motion:reduce){.sec::details-content,.chev,.sec-s{transition:none}}
