@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261219182919">
+<link rel="stylesheet" href="style.css?v=20261219184018">
 </head>
 <body>
 <header>
@@ -31,6 +31,7 @@
   <p class="totals" id="totals" aria-live="polite"></p>
   <div class="bar2">
     <input class="search" id="q" type="search" placeholder="Chercher dans ma liste" aria-label="Chercher dans ma liste" autocomplete="off">
+    <select id="genre" aria-label="Filtrer par genre" hidden></select>
     <select id="sort" aria-label="Trier">
       <option value="recent">Modifiés récemment</option>
       <option value="az">De A à Z</option>
@@ -42,7 +43,8 @@
 <section class="recs">
   <div class="wrap">
     <h2>À découvrir sur Crunchyroll</h2>
-    <p class="lead">Des animés que les fans de ce que tu regardes ont aimés, choisis parmi ceux qui sont sur Crunchyroll.</p>
+    <p class="lead">Des animés sur Crunchyroll choisis d'après ce que tu regardes : ce que les fans de tes animés ont aimé, rangé selon les genres et les thèmes que tu préfères. Choisis un genre pour ne voir que lui.</p>
+    <div class="chips" id="recGenres" role="group" aria-label="Genre des propositions"></div>
     <button class="btn main" id="recBtn" type="button">Me proposer des animés</button>
     <div id="recOut"></div>
   </div>
@@ -96,6 +98,6 @@
 </dialog>
 
 <div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Annuler</button></div>
-<script src="app.js?v=20261219182919"></script>
+<script src="app.js?v=20261219184018"></script>
 </body>
 </html>

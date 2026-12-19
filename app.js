@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219182919';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219184018';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -24,7 +24,7 @@ const CATS = [
 const CAT = Object.fromEntries(CATS.map(c => [c.k, c]));
 const GENRES = { Action: 'Action', Adventure: 'Aventure', Comedy: 'Comédie', Drama: 'Drame', Ecchi: 'Ecchi', Fantasy: 'Fantasy', Horror: 'Horreur', 'Mahou Shoujo': 'Magical girl', Mecha: 'Mecha', Music: 'Musique', Mystery: 'Mystère', Psychological: 'Psychologique', Romance: 'Romance', 'Sci-Fi': 'Science-fiction', 'Slice of Life': 'Tranche de vie', Sports: 'Sport', Supernatural: 'Surnaturel', Thriller: 'Thriller' };
 const MAIN = new Set(['TV', 'TV_SHORT', 'ONA', 'MOVIE']);
-const FIELDS = 'id title{romaji english userPreferred} format status episodes seasonYear startDate{year month day} nextAiringEpisode{episode airingAt} coverImage{extraLarge large color} bannerImage genres description(asHtml:false) isAdult siteUrl externalLinks{site type language url notes isDisabled} relations{edges{relationType node{id type format status}}}';
+const FIELDS = 'id title{romaji english userPreferred} format status episodes seasonYear startDate{year month day} nextAiringEpisode{episode airingAt} coverImage{extraLarge large color} bannerImage genres tags{name rank isMediaSpoiler isAdult} description(asHtml:false) isAdult siteUrl externalLinks{site type language url notes isDisabled} relations{edges{relationType node{id type format status}}}';
 
 /* ---------- state ---------- */
 let token = LS.get('ma.token', null), viewer = LS.get('ma.viewer', null), clientId = CLIENT_ID_DEFAULT || LS.get('ma.client', '');
@@ -84,6 +84,8 @@ function fixLink(l) {
   if (/netflix\.com$/i.test(u.hostname)) u.pathname = u.pathname.replace(/^\/[a-z]{2}(-[a-z]{2})?\//i, '/').replace(/^\/watch\//, '/title/'); // the Belgian catalogue, not another country's
   return { site, lang: l.language || '', url: u.href };
 }
+// The main themes of an anime (AniList tags such as Gore, Survival, Vampire), without spoilers.
+const topTags = m => (m.tags || []).filter(t => !t.isMediaSpoiler && !t.isAdult && (t.rank || 0) >= 60).sort((a, b) => b.rank - a.rank).slice(0, 10).map(t => t.name);
 function slim(m) {
   const edges = m.relations?.edges || [];
   return {
@@ -91,9 +93,9 @@ function slim(m) {
     format: m.format, status: m.status, episodes: m.episodes || null, year: m.startDate?.year || m.seasonYear || null,
     start: m.startDate || {}, next: m.nextAiringEpisode || null,
     cover: m.coverImage?.extraLarge || m.coverImage?.large || '', color: m.coverImage?.color || '', banner: m.bannerImage || '',
-    genres: (m.genres || []).filter(g => GENRES[g]).map(g => GENRES[g]), adult: !!m.isAdult, url: m.siteUrl || ('https://anilist.co/anime/' + m.id),
+    genres: (m.genres || []).filter(g => GENRES[g]).map(g => GENRES[g]), tags: topTags(m), adult: !!m.isAdult, url: m.siteUrl || ('https://anilist.co/anime/' + m.id),
     desc: plainText(m.description).slice(0, 1600),
-    links: (m.externalLinks || []).filter(l => l.type === 'STREAMING').map(fixLink).filter(Boolean), v: 3,
+    links: (m.externalLinks || []).filter(l => l.type === 'STREAMING').map(fixLink).filter(Boolean), v: 4,
     rel: edges.filter(e => e.node?.type === 'ANIME' && (e.relationType === 'SEQUEL' || e.relationType === 'PREQUEL')).map(e => ({ t: e.relationType, id: e.node.id, f: e.node.format })),
     src: (edges.find(e => e.relationType === 'SOURCE' || (e.relationType === 'ADAPTATION' && e.node?.type === 'MANGA'))?.node?.status) || '',
     at: now(),
@@ -144,7 +146,7 @@ async function expand(seeds, maxAge = 12 * 3600e3) {
     while (stack.length) {
       const x = stack.pop(); if (seen.has(x)) continue; seen.add(x);
       const m = media[x];
-      if (!m || ((m.v !== 3 || now() - (m.at || 0) > maxAge) && !done.has(x))) { want.add(x); continue; }
+      if (!m || ((m.v !== 4 || now() - (m.at || 0) > maxAge) && !done.has(x))) { want.add(x); continue; }
       for (const n of links(m)) stack.push(n);
     }
     if (!want.size) break;
@@ -192,8 +194,8 @@ function makeGroup(comp) {
   const probable = !ann && !air && seasons.some(s => s.m.src === 'RELEASING');
   const cat = !started ? 'todo' : seenN < rel.length ? 'watching' : (ann || air || probable) ? 'waiting' : 'done';
   const updated = Math.max(0, ...seasons.map(s => s.e?.updatedAt || 0));
-  const genres = [...new Set(comp.flatMap(m => m.genres))].slice(0, 5);
-  return { root: first.id, title: first.title, romaji: first.romaji, cover: first.cover, color: first.color, banner: first.banner || '', seasons, rel, seenN, ann, air, probable, cat, updated, genres, years: yearsOf(comp) };
+  const allGenres = [...new Set(comp.flatMap(m => m.genres))], genres = allGenres.slice(0, 5), tags = [...new Set(comp.flatMap(m => m.tags || []))];
+  return { root: first.id, title: first.title, romaji: first.romaji, cover: first.cover, color: first.color, banner: first.banner || '', seasons, rel, seenN, ann, air, probable, cat, updated, genres, allGenres, tags, years: yearsOf(comp) };
 }
 function yearsOf(comp) { const ys = comp.map(m => m.year).filter(Boolean); if (!ys.length) return ''; const a = Math.min(...ys), b = Math.max(...ys); return a === b ? String(a) : a + '–' + b; }
 const fmtDate = ts => new Date(ts * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
@@ -316,6 +318,7 @@ function visible() {
   const q = $('q').value.trim().toLowerCase();
   let gs = buildGroups();
   if (q) gs = gs.filter(g => (g.title + ' ' + g.romaji).toLowerCase().includes(q));
+  const gf = $('genre').value; if (gf) gs = gs.filter(g => g.allGenres.includes(gf));
   gs.sort($('sort').value === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : (a, b) => b.updated - a.updated);
   return gs;
 }
@@ -329,6 +332,13 @@ function card(g) {
 function render() {
   const all = buildGroups(), cnt = Object.fromEntries(CATS.map(c => [c.k, 0]));
   for (const g of all) cnt[g.cat]++;
+  drawRecGenres();
+  // Genre filter of the list: the genres found in it, the most frequent first.
+  { const sel = $('genre'), cur = sel.value, n = {};
+    for (const g of all) for (const x of g.allGenres) n[x] = (n[x] || 0) + 1;
+    const opts = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
+    sel.innerHTML = `<option value="">Tous les genres</option>` + opts.map(([x, k]) => `<option value="${esc(x)}">${esc(x)} (${k})</option>`).join('');
+    sel.value = n[cur] ? cur : ''; sel.hidden = !opts.length; }
   // Totals over the whole list: seen = everything out is seen (Fini and À suivre), not seen = À regarder.
   const seenN = cnt.done + cnt.waiting, pl = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   $('totals').innerHTML = all.length ? `<b>${pl(all.length, 'animé', 'animés')}</b><span><i class="dot" style="--c:var(--c-done)"></i>${pl(seenN, 'vu', 'vus')}</span><span><i class="dot" style="--c:var(--c-watching)"></i>${cnt.watching} en cours</span><span><i class="dot" style="--c:var(--c-todo)"></i>${pl(cnt.todo, 'pas vu', 'pas vus')}</span>` : '';
@@ -754,30 +764,77 @@ $('manyOut').addEventListener('click', async e => {
 $('manyOut').addEventListener('keydown', e => { const i = e.target.dataset?.fixq; if (i != null && e.key === 'Enter') { e.preventDefault(); $('manyOut').querySelector(`[data-refind="${i}"]`).click(); } });
 
 /* ---------- recommendations ---------- */
+// Your taste: the genres and themes (tags) of what you watch, weighted by how much of it you have seen.
+// An anime you have finished counts most, one you are watching a little less, one you only plan to see a little.
+function taste() {
+  const g = {}, t = {}; let w0 = 0;
+  for (const x of buildGroups()) {
+    const w = x.cat === 'todo' ? 0.3 : x.cat === 'watching' ? 1 : 1 + Math.min(x.seenN, 3) * 0.3;
+    w0 += w;
+    for (const k of x.allGenres) g[k] = (g[k] || 0) + w;
+    for (const k of x.tags) t[k] = (t[k] || 0) + w;
+  }
+  for (const o of [g, t]) for (const k in o) o[k] /= w0 || 1;   // 0 to 1: share of your list that has it
+  return { g, t };
+}
+// How well an anime fits your taste, and the two genres that make it fit.
+function fitTaste(r, me) {
+  const gs = (r.genres || []).filter(x => GENRES[x]).map(x => GENRES[x]), ts = topTags(r);
+  const sg = gs.reduce((a, k) => a + (me.g[k] || 0), 0) / Math.max(2, gs.length);
+  const st = ts.reduce((a, k) => a + (me.t[k] || 0), 0) / Math.max(3, ts.length);
+  const why = gs.filter(k => me.g[k] >= 0.25).sort((a, b) => me.g[b] - me.g[a]).slice(0, 2);
+  return { s: 0.6 * sg + 0.4 * st, why, gs };
+}
+const REC = 'id title{romaji english userPreferred} format seasonYear startDate{year month} coverImage{large color} isAdult popularity genres tags{name rank isMediaSpoiler isAdult} externalLinks{site} relations{edges{relationType node{type format status episodes title{romaji english} startDate{year month}}}}';
+let recGenre = '';   // '' : for you; else a genre in French
+function drawRecGenres() {
+  const me = taste(), order = Object.values(GENRES).sort((a, b) => (me.g[b] || 0) - (me.g[a] || 0) || a.localeCompare(b, 'fr'));
+  $('recGenres').innerHTML = ['', ...order].map(k => `<button class="chip" type="button" data-rg="${esc(k)}" aria-pressed="${recGenre === k}">${k ? esc(k) : 'Pour toi'}</button>`).join('');
+}
+$('recGenres').addEventListener('click', e => {
+  const b = e.target.closest('[data-rg]'); if (!b) return;
+  recGenre = b.dataset.rg; drawRecGenres(); $('recBtn').click();
+});
+const recCard = (r, why) => {
+  const g = { title: r.title.english || r.title.userPreferred || r.title.romaji, cover: r.coverImage?.large || '', color: r.coverImage?.color || '', years: r.startDate?.year || '' };
+  return `<div class="rec">${poster(g)}<span class="why">${esc(why)}</span><span class="why">${esc((r.genres || []).filter(x => GENRES[x]).slice(0, 3).map(x => GENRES[x]).join(', '))}</span><button class="btn sm ghost" type="button" data-rec="${r.id}">Ajouter à « À regarder »</button></div>`;
+};
+const keepRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
 $('recBtn').addEventListener('click', async () => {
-  const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id)));
+  const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id))), me = taste();
   const base = gs.filter(g => g.cat !== 'todo').sort((a, b) => b.updated - a.updated).slice(0, 6);
-  if (!base.length) { $('recOut').innerHTML = '<p class="muted" style="margin-top:16px">Coche d\'abord quelques saisons que tu as vues : les propositions partent de là.</p>'; return; }
+  if (!recGenre && !base.length) { $('recOut').innerHTML = '<p class="muted" style="margin-top:16px">Coche d\'abord quelques saisons que tu as vues : les propositions partent de là. Tu peux aussi choisir un genre.</p>'; return; }
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
   try {
-    const ids = base.map(g => (g.rel.at(-1) || g.seasons[0]).m.id);
-    const d = await gql('query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{id title{romaji english userPreferred} format seasonYear startDate{year month} coverImage{large color} isAdult genres externalLinks{site} relations{edges{relationType node{type format status episodes title{romaji english} startDate{year month}}}}}}}}}}', { ids });
-    const score = new Map();
-    for (const m of d.Page.media) {
-      const from = base.find(g => g.seasons.some(s => s.m.id === m.id))?.title || '';
-      for (const n of m.recommendations?.nodes || []) {
-        const r = n.mediaRecommendation; if (!r || r.isAdult || mine.has(r.id)) continue;
-        if (!(r.externalLinks || []).some(l => /crunchyroll/i.test(l.site))) continue;
-        if (isSequel(r)) continue;
-        const x = score.get(r.id) || { r, s: 0, from: [] }; x.s += Math.max(1, n.rating || 0); if (from && !x.from.includes(from)) x.from.push(from); score.set(r.id, x);
+    let list;
+    if (recGenre) {
+      // A genre: its most popular anime on Crunchyroll, those closest to your taste first.
+      const en = Object.keys(GENRES).find(k => GENRES[k] === recGenre);
+      const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC}}}}`, { g: en });
+      const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
+      list = rs.map(r => { const f = fitTaste(r, me), others = f.why.filter(k => k !== recGenre); return { r, s: 0.55 * f.s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top), why: others.length ? `${recGenre}, et tu aimes ${others.join(' et ').toLowerCase()}` : `Parmi les plus suivis en ${recGenre.toLowerCase()}` }; });
+    } else {
+      // For you: what fans of your latest anime liked, ranked by their votes and by how well it fits your taste.
+      const ids = base.map(g => (g.rel.at(-1) || g.seasons[0]).m.id);
+      const d = await gql(`query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{${REC}}}}}}}`, { ids });
+      const score = new Map();
+      for (const m of d.Page.media) {
+        const from = base.find(g => g.seasons.some(s => s.m.id === m.id))?.title || '';
+        for (const n of m.recommendations?.nodes || []) {
+          const r = n.mediaRecommendation; if (!keepRec(r, mine)) continue;
+          const x = score.get(r.id) || { r, v: 0, from: [] }; x.v += Math.max(1, n.rating || 0); if (from && !x.from.includes(from)) x.from.push(from); score.set(r.id, x);
+        }
       }
+      const xs = [...score.values()], top = Math.max(1, ...xs.map(x => x.v));
+      list = xs.map(x => {
+        const f = fitTaste(x.r, me), liked = x.from.slice(0, 2).map(t => short(t).replace(/\.$/, '')).join(' et ');
+        return { r: x.r, src: x.from[0], s: 0.5 * Math.sqrt(x.v / top) + 0.5 * f.s / 0.6, why: `Parce que tu as aimé ${liked}` + (f.why.length ? `, et tu aimes ${f.why.join(' et ').toLowerCase()}` : '') };
+      });
     }
-    const list = [...score.values()].sort((a, b) => b.s - a.s).slice(0, 12);
-    if (!list.length) { $('recOut').innerHTML = '<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll pour l\'instant : coche d\'autres animés et réessaie.</p>'; return; }
-    $('recOut').innerHTML = `<div class="rgrid">${list.map(({ r, from }) => {
-      const g = { title: r.title.english || r.title.userPreferred || r.title.romaji, cover: r.coverImage?.large || '', color: r.coverImage?.color || '', years: r.startDate?.year || '' };
-      return `<div class="rec">${poster(g)}<span class="why">Parce que tu as aimé ${esc(from.slice(0, 2).map(t => short(t).replace(/\.$/, '')).join(' et '))}</span><span class="why">${esc((r.genres || []).filter(x => GENRES[x]).slice(0, 3).map(x => GENRES[x]).join(', '))}</span><button class="btn sm ghost" type="button" data-rec="${r.id}">Ajouter à « À regarder »</button></div>`;
-    }).join('')}</div>`;
+    // At most 4 ideas from the same anime of yours, so that the list covers more of what you like.
+    const per = {}; list = list.sort((a, b) => b.s - a.s).filter(x => !x.src || (per[x.src] = (per[x.src] || 0) + 1) <= 4).slice(0, 12);
+    if (!list.length) { $('recOut').innerHTML = `<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll pour l'instant${recGenre ? ' dans ce genre' : ''} : ${recGenre ? 'essaie un autre genre.' : 'coche d\'autres animés et réessaie.'}</p>`; return; }
+    $('recOut').innerHTML = `<div class="rgrid">${list.map(x => recCard(x.r, x.why)).join('')}</div>`;
   } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
   finally { $('recBtn').disabled = false; }
 });
@@ -929,7 +986,7 @@ function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tab
 $('addBtn').addEventListener('click', () => openAdd('one'));
 $('tabOne').addEventListener('click', () => setTab(false)); $('tabMany').addEventListener('click', () => setTab(true));
 $('syncBtn').addEventListener('click', () => { drawAccount(); openSheet($('account')); });
-$('q').addEventListener('input', render); $('sort').addEventListener('change', render);
+$('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('genre').addEventListener('change', render);
 // Stay in step with the other devices: on return to the app, and every 90 s while it is open.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && now() - lastPull > 20e3) pull(true); });
 setInterval(() => { if (document.visibilityState === 'visible' && token && !$('detail').open) pull(true); }, 90e3);

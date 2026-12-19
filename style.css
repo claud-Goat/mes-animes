@@ -215,3 +215,11 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 .ep:active{transform:scale(.94)}
 .eps p{padding-bottom:10px}
 @media(prefers-reduced-motion:reduce){.eps::details-content{transition:none}.ep{transition:none}}
+/* Genre chips of the suggestions */
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 16px;margin:0 0 4px;scrollbar-width:none;overscroll-behavior-x:contain}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:600 14px var(--sans);cursor:pointer;transition:transform 120ms var(--ease-out)}
+.chip[aria-pressed="true"]{background:var(--shu);border-color:var(--shu);color:#fff}
+.chip:active{transform:scale(.96)}
+@media(prefers-reduced-motion:reduce){.chip{transition:none}}
+#genre{max-width:100%}
