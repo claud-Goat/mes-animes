@@ -72,7 +72,7 @@
       <div id="oneOut" style="margin-top:16px"></div>
     </div>
     <div id="paneMany" hidden>
-      <p class="muted" style="margin:0 0 10px">Un animé par ligne. Mets [v] (ou [x], ✓) avant ou après ceux dont tu as vu tout ce qui est sorti ; les cases vides [] sont ignorées. L'app prend le résultat le plus probable : si ce n'est pas le bon, supprime-le et ajoute-le à la main.</p>
+      <p class="muted" style="margin:0 0 10px">Un animé par ligne. Mets [v] (ou [x], ✓) avant ou après ceux dont tu as vu tout ce qui est sorti ; les cases vides [] sont ignorées. Si un nom est mal écrit, l'app te propose les animés qui s'en rapprochent ; ceux déjà dans ta liste ne sont pas ajoutés une deuxième fois.</p>
       <textarea id="manyText" rows="8" placeholder="✓ Frieren&#10;[v] Love of Kill&#10;Dandadan"></textarea>
       <div class="row" style="margin-top:12px">
         <button class="btn main" type="button" id="manyGo">Tout ajouter</button>
@@ -92,7 +92,7 @@
   <div class="db" id="accountBody"></div>
 </dialog>
 
-<div id="toast" hidden role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Annuler</button></div>
+<div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Annuler</button></div>
 <script src="app.js"></script>
 </body>
 </html>

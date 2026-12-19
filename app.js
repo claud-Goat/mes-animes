@@ -167,7 +167,7 @@ function badge(g) {
   if (g.cat === 'todo') return g.rel.length + (g.rel.length > 1 ? ' saisons à voir' : ' saison à voir');
   if (g.cat === 'done') return 'Terminé';
   if (g.air) return 'En cours de diffusion' + (g.air.m.next ? ', ép. ' + g.air.m.next.episode + ' le ' + fmtDate(g.air.m.next.airingAt) : '');
-  if (g.ann) return g.ann.label + ' annoncée' + (fmtStart(g.ann.m.start) ? ' pour ' + fmtStart(g.ann.m.start) : '');
+  if (g.ann) return g.ann.label + (g.ann.m.format === 'MOVIE' ? ' annoncé' : ' annoncée') + (fmtStart(g.ann.m.start) ? ' pour ' + fmtStart(g.ann.m.start) : '');
   return 'Suite pas encore annoncée';
 }
 function strip(g, big) {
@@ -208,7 +208,9 @@ async function toggleSeason(root, mid, on) {
   if (after && after !== before) toast(`Rangé dans « ${CAT[after].l} »`);
 }
 // Add a franchise: the seasons ticked as seen, else the first one as « à regarder ».
+// Never adds an anime twice: if any of its seasons is already in the list, it changes nothing and says « dup ».
 async function addFranchise(ids, seenIds) {
+  if (ids.some(id => entries[id])) return 'dup';
   const seenSet = new Set(seenIds.map(Number));
   for (const id of ids) if (seenSet.has(id)) await saveEntry(id, seenPatch(media[id]));
   if (!ids.some(id => seenSet.has(id))) await saveEntry(ids[0], { status: 'PLANNING', progress: 0 });
@@ -289,10 +291,10 @@ function render() {
 }
 
 /* ---------- detail ---------- */
-function openDetail(root) { openRoot = +root; drawDetail(); if (!$('detail').open) $('detail').showModal(); }
+function openDetail(root) { openRoot = +root; drawDetail(); openSheet($('detail')); }
 function drawDetail() {
   const g = buildGroups().find(x => x.root === openRoot), d = $('detail');
-  if (!g) { if (d.open) d.close(); return; }
+  if (!g) { shut(d); return; }
   const focused = document.activeElement?.id === 'dNotes', old = $('dNotes')?.value;
   const rootM = media[g.root], noteMid = (g.seasons.find(s => s.e) || g.seasons[0]).m.id;
   const sites = new Map();
@@ -303,7 +305,7 @@ function drawDetail() {
   const where = [...sites.values()].sort((a, b) => (/crunchyroll/i.test(b.site) ? 1 : 0) - (/crunchyroll/i.test(a.site) ? 1 : 0));
   const LANG = { French: 'français', English: 'anglais', Japanese: 'japonais', Spanish: 'espagnol', German: 'allemand', Italian: 'italien', Portuguese: 'portugais' };
   const nextTxt = g.air ? `${g.air.label} en diffusion` + (g.air.m.next ? `, épisode ${g.air.m.next.episode} le ${fmtDate(g.air.m.next.airingAt)}` : '')
-    : g.ann ? `${g.ann.label} annoncée` + (fmtStart(g.ann.m.start) ? ` pour ${fmtStart(g.ann.m.start)}` : ', date pas encore connue')
+    : g.ann ? `${g.ann.label} ${g.ann.m.format === 'MOVIE' ? 'annoncé' : 'annoncée'}` + (fmtStart(g.ann.m.start) ? ` pour ${fmtStart(g.ann.m.start)}` : ', date pas encore connue')
     : g.probable ? "Pas encore annoncée, mais l'œuvre originale continue" : 'Aucune suite prévue';
   const desc = rootM?.desc || '';
   d.innerHTML = `<div class="dh ${g.banner || g.cover ? 'photo' : ''}" style="--c:#fff">${g.banner || g.cover ? `<img class="bg" src="${esc(g.banner || g.cover)}" alt="">` : ''}
@@ -349,7 +351,7 @@ async function saveNote(mid, v) {
 $('detail').addEventListener('change', e => { const t = e.target; if (t.dataset.mid && t.type === 'checkbox') toggleSeason(openRoot, +t.dataset.mid, t.checked); });
 $('detail').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.close != null) { $('detail').close(); return; }
+  if (t.dataset.close != null) { shut($('detail')); return; }
   if (t.id === 'dAll') {
     const g = buildGroups().find(x => x.root === openRoot); if (!g) return;
     t.disabled = true;
@@ -360,34 +362,128 @@ $('detail').addEventListener('click', async e => {
     if (!t.dataset.sure) { t.dataset.sure = '1'; t.textContent = 'Confirmer : retirer'; t.style.borderColor = 'var(--shu)'; t.style.color = 'var(--shu)'; return; }
     const g = buildGroups().find(x => x.root === openRoot); if (!g) return;
     t.disabled = true;
-    try { for (const s of g.seasons) if (entries[s.m.id]) await removeEntry(s.m.id); toast(`« ${g.title} » retiré de ta liste`); $('detail').close(); } catch { }
+    try { for (const s of g.seasons) if (entries[s.m.id]) await removeEntry(s.m.id); toast(`« ${g.title} » retiré de ta liste`); shut($('detail')); } catch { }
     render();
   }
 });
 $('detail').addEventListener('close', () => { const n = $('dNotes'); if (n) { clearTimeout(noteT); saveNote(+n.dataset.mid, n.value); } openRoot = null; });
 
 /* ---------- add one ---------- */
-let cands = [], picked = null, reqN = 0;
+let cands = [], candsSure = true, picked = null, reqN = 0;
 const wait = t => `<div class="wait"><span class="spin"></span>${esc(t)}</div>`;
+const CAND = 'id title{romaji english userPreferred} synonyms format status episodes seasonYear startDate{year month} coverImage{large color} studios(isMain:true){nodes{name}} relations{edges{relationType node{type format startDate{year month}}}}';
+const SERIES = new Set(['TV', 'TV_SHORT', 'ONA']), when = d => (d?.year || 9999) * 100 + (d?.month || 12);
+// A sequel: a series (not a film or special) came out before it and AniList calls that one its prequel.
+const isSequel = m => (m.relations?.edges || []).some(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && SERIES.has(e.node.format) && when(e.node.startDate) <= when(m.startDate));
+const toCand = m => ({ id: m.id, title: m.title.english || m.title.userPreferred || m.title.romaji, romaji: m.title.romaji, names: [m.title.english, m.title.romaji, ...(m.synonyms || [])].filter(Boolean), year: m.startDate?.year || m.seasonYear, format: m.format, status: m.status, cover: m.coverImage?.large || '', studio: m.studios?.nodes?.[0]?.name || '', sequel: isSequel(m) });
 async function search(q) {
-  const d = await gql('query($s:String){Page(perPage:12){media(search:$s,type:ANIME,isAdult:false,sort:SEARCH_MATCH){id title{romaji english userPreferred} format status episodes seasonYear startDate{year} coverImage{large color} studios(isMain:true){nodes{name}} relations{edges{relationType node{type format}}}}}}', { s: q });
-  const all = d.Page.media.map(m => ({ id: m.id, title: m.title.english || m.title.userPreferred || m.title.romaji, romaji: m.title.romaji, year: m.startDate?.year || m.seasonYear, format: m.format, status: m.status, cover: m.coverImage?.large || '', studio: m.studios?.nodes?.[0]?.name || '', sequel: (m.relations?.edges || []).some(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && MAIN.has(e.node.format)) }));
-  const firsts = all.filter(x => !x.sequel);
+  const d = await gql(`query($s:String){Page(perPage:12){media(search:$s,type:ANIME,isAdult:false,sort:SEARCH_MATCH){${CAND}}}}`, { s: q });
+  const all = d.Page.media.map(toCand), firsts = all.filter(x => !x.sequel);
   return (firsts.length ? firsts : all).slice(0, 8);
+}
+
+/* ---------- spelling: find the anime even when its name is misspelled ---------- */
+const norm = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const headOf = s => norm(String(s || '').split(/\s*[:：–—]\s|\s-\s/)[0]);
+function grams(s) { const t = ' ' + s + ' ', g = new Map(); for (let i = 0; i < t.length - 1; i++) { const k = t.slice(i, i + 2); g.set(k, (g.get(k) || 0) + 1); } return g; }
+function dice(A, B, la, lb) { if (!la || !lb) return 0; let n = 0; for (const [k, v] of A) n += Math.min(v, B.get(k) || 0); return 2 * n / (la + lb); }
+function lev(a, b) {
+  if (a === b) return 0; let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[b.length];
+}
+// How alike two words are (0 to 1), allowing for typos. Short words must match exactly.
+function wordSim(a, b) {
+  if (a === b) return 1;
+  if (a.length < 3 || b.length < 3) return 0;
+  const m = Math.max(a.length, b.length);
+  if (Math.abs(a.length - b.length) / m > 0.5) return 0;
+  return 1 - lev(a, b) / m;
+}
+// A prepared name: its words and letter pairs, so many comparisons stay fast.
+const prep = s => { const n = norm(s); return { n, w: n.split(' ').filter(Boolean), g: grams(n), l: n.length + 1 }; };
+// How well what was typed (q, prepared) fits one name (t, prepared): 0 to 1. memo keeps word scores across names.
+function fit(q, t, memo) {
+  if (!q.n || !t.n) return 0;
+  if (q.n === t.n) return 1;
+  let words = 0;
+  for (let k = 0; k < q.w.length; k++) {
+    const a = q.w[k], seen = memo?.[k]; let best = 0;
+    for (const b of t.w) {
+      let v = seen?.get(b);
+      if (v === undefined) { v = wordSim(a, b); seen?.set(b, v); }
+      if (v > best) best = v;
+    }
+    words += best;
+  }
+  words = words / q.w.length * (0.75 + 0.25 * Math.min(1, q.w.length / t.w.length));
+  return Math.max(dice(q.g, t.g, q.l, t.l), words);
+}
+// The start of a title (before « : » or « - ») counts a little less than the whole title.
+function fitNames(q, names) { const pq = prep(q); let best = 0; for (const nm of names) { best = Math.max(best, fit(pq, prep(nm)), 0.96 * fit(pq, prep(headOf(nm)))); } return best; }
+let titles = null;
+async function loadTitles() {
+  if (titles) return titles;
+  try {
+    const r = await fetch('titles.json', { cache: 'no-cache' });
+    const raw = r.ok ? await r.json() : [];
+    titles = raw.map(([id, ro, en, syn, sq], rank) => {
+      const v = [], h = [], seen = new Set();
+      for (const x of [ro, en, ...syn]) {
+        if (!x) continue;
+        const f = norm(x), hd = headOf(x);
+        if (f && !seen.has(f)) { seen.add(f); v.push(prep(x)); }
+        if (hd && !seen.has(hd)) { seen.add(hd); h.push(prep(hd)); }
+      }
+      return { id, sq, rank, v, h };
+    });
+  } catch { titles = []; }
+  return titles;
+}
+// Names close to q in the list of well-known anime, the closest first; better-known ones win near-ties.
+async function nearby(q, max = 6) {
+  const list = await loadTitles(), pq = prep(q), memo = pq.w.map(() => new Map()), hits = [];
+  if (!pq.n) return [];
+  for (const t of list) {
+    let best = 0;
+    for (const v of t.v) { const x = fit(pq, v, memo); if (x > best) best = x; }
+    for (const v of t.h) { const x = 0.96 * fit(pq, v, memo); if (x > best) best = x; }
+    if (best >= 0.5) hits.push({ id: t.id, sq: t.sq, s: best - t.rank / list.length * 0.15 });
+  }
+  hits.sort((a, b) => b.s - a.s);
+  const firsts = hits.filter(h => !h.sq);
+  return (firsts.length ? firsts : hits).slice(0, max);
+}
+// Looks q up on AniList. sure: the first result is plainly the one typed; otherwise cands holds
+// the likeliest ones, misspellings included, for the person to choose.
+async function findAnime(q) {
+  const res = await search(q);
+  const scored = res.map(c => ({ c, s: fitNames(q, c.names) }));
+  if (scored.length && scored[0].s >= 0.85) return { sure: true, cands: res };
+  const near = await nearby(q);
+  const known = new Set(res.map(c => c.id)), more = near.filter(h => !known.has(h.id)).map(h => h.id);
+  let extra = [];
+  if (more.length) { const d = await gql(`query($ids:[Int]){Page(perPage:12){media(id_in:$ids,type:ANIME){${CAND}}}}`, { ids: more }); extra = d.Page.media.map(toCand); }
+  const all = [...scored, ...extra.map(c => ({ c, s: fitNames(q, c.names) }))].filter(x => x.s >= 0.4 || res.includes(x.c));
+  all.sort((a, b) => b.s - a.s);
+  const top = all[0]?.s || 0;
+  return { sure: false, cands: all.filter((x, k) => k < 2 || x.s >= top - 0.2).slice(0, 5).map(x => x.c) };
 }
 const FORMAT = { TV: 'série', TV_SHORT: 'série courte', ONA: 'série web', MOVIE: 'film', OVA: 'OAV', SPECIAL: 'spécial' };
 $('oneForm').addEventListener('submit', async e => {
   e.preventDefault(); const q = parseLine($('oneTitle').value).title; if (!q) return;
   const my = ++reqN; $('oneGo').disabled = true; picked = null;
   $('oneOut').innerHTML = wait('Je cherche sur AniList…');
-  try { cands = await search(q); if (my === reqN) drawCands(q); }
+  try { const f = await findAnime(q); cands = f.cands; candsSure = f.sure; if (my === reqN) drawCands(q); }
   catch (err) { if (my === reqN) $('oneOut').innerHTML = `<p class="warn">${esc(errText(err))}</p>`; }
   finally { if (my === reqN) $('oneGo').disabled = false; }
 });
+const inList = () => new Set(buildGroups().flatMap(g => g.seasons.map(s => s.m.id)));
+const candList = (cs, attr) => { const mine = inList(); return `<div class="cands">${cs.map((c, i) => `<button class="cand" type="button" ${attr(i, c)}>
+    ${c.cover ? `<img src="${esc(c.cover)}" alt="" loading="lazy">` : ''}<span><b>${esc(c.title)}</b><span>${esc([c.romaji !== c.title ? c.romaji : '', c.year, FORMAT[c.format] || '', c.studio].filter(Boolean).join(', '))}</span>${mine.has(c.id) ? '<span class="have">Déjà dans ta liste</span>' : ''}</span></button>`).join('')}</div>`; };
 function drawCands(q) {
-  if (!cands.length) { $('oneOut').innerHTML = `<p class="warn">Aucun animé trouvé pour « ${esc(q)} ».</p><p class="muted">Essaie le titre anglais ou japonais.</p>`; return; }
-  $('oneOut').innerHTML = `<p class="muted" style="margin:0 0 10px">Lequel est le tien ?</p><div class="cands">${cands.map((c, i) => `<button class="cand" type="button" data-cand="${i}">
-    ${c.cover ? `<img src="${esc(c.cover)}" alt="" loading="lazy">` : ''}<span><b>${esc(c.title)}</b><span>${esc([c.romaji !== c.title ? c.romaji : '', c.year, FORMAT[c.format] || '', c.studio].filter(Boolean).join(', '))}</span></span></button>`).join('')}</div>`;
+  if (!cands.length) { $('oneOut').innerHTML = `<p class="warn">Aucun animé trouvé pour « ${esc(q)} ».</p><p class="muted">Vérifie l'orthographe, ou essaie le titre anglais ou japonais.</p>`; return; }
+  $('oneOut').innerHTML = `${candsSure ? '<p class="muted" style="margin:0 0 10px">Lequel est le tien ?</p>' : `<p style="margin:0 0 10px"><b>Pas trouvé exactement « ${esc(q)} ».</b> <span class="muted">Tu voulais dire :</span></p>`}${candList(cands, i => `data-cand="${i}"`)}`;
 }
 async function pick(i) {
   const c = cands[i]; if (!c) return; const my = ++reqN;
@@ -397,7 +493,7 @@ async function pick(i) {
     if (my !== reqN) return;
     const chain = chainOf(c.id);
     picked = { ids: chain.map(m => m.id), seen: new Set(chain.filter(m => entries[m.id] && isSeen(m, entries[m.id])).map(m => m.id)) };
-    drawPicked();
+    step(); drawPicked();
   } catch (err) { if (my === reqN) $('oneOut').innerHTML = `<p class="warn">${esc(errText(err))}</p>`; }
 }
 function drawPicked() {
@@ -405,26 +501,30 @@ function drawPicked() {
   $('oneOut').innerHTML = `<div style="display:grid;gap:14px;--c:var(--shu)">
     <div class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:14px"><div style="width:96px;flex:none">${poster(g, true)}</div>
       <div><h3 style="font-size:22px;margin:0">${esc(g.title)}</h3><span class="muted">${esc([g.romaji !== g.title ? g.romaji : '', g.years, g.genres.slice(0, 3).join(', ')].filter(Boolean).join('  /  '))}</span></div></div>
-    ${dup ? '<p class="warn">Cet animé est déjà dans ta liste : ce que tu coches ici remplace tes saisons vues.</p>' : ''}
-    <p class="muted" style="margin:0">Coche ce que tu as déjà vu :</p>
+    ${dup ? `<p class="warn">Déjà dans ta liste, dans « ${esc(CAT[(buildGroups().find(x => x.seasons.some(q => picked.ids.includes(q.m.id))) || g).cat].l)} ». Ouvre sa fiche pour changer les saisons vues.</p>
+    <div class="row"><button class="btn main" type="button" id="pOpen">Ouvrir sa fiche</button><button class="btn ghost" type="button" id="pBack">Retour aux résultats</button></div></div>` : ''}
+    ${dup ? '' : `<p class="muted" style="margin:0">Coche ce que tu as déjà vu :</p>
     <div class="seasons">${g.seasons.map(s => `<label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-pick="${s.m.id}" ${picked.seen.has(s.m.id) ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''}>${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc([s.m.year, s.m.episodes ? s.m.episodes + ' épisodes' : ''].filter(Boolean).join(', '))}</span></span><span class="st">${s.st === 'ann' ? 'Annoncée' : s.st === 'air' ? 'En diffusion' : ''}</span></label>`).join('')}</div>
     <div class="row"><button class="btn sm ghost" type="button" id="pAll">J'ai tout vu</button><button class="btn sm ghost" type="button" id="pNone">Rien vu</button></div>
-    <div class="row"><button class="btn main" type="button" id="pAdd">Ajouter à ma liste</button><button class="btn ghost" type="button" id="pBack">Retour aux résultats</button></div></div>`;
+    <div class="row"><button class="btn main" type="button" id="pAdd">Ajouter à ma liste</button><button class="btn ghost" type="button" id="pBack">Retour aux résultats</button></div></div>`}`;
 }
 $('oneOut').addEventListener('change', e => { const id = +e.target.dataset.pick; if (id && picked) e.target.checked ? picked.seen.add(id) : picked.seen.delete(id); });
 $('oneOut').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.cand != null) pick(+t.dataset.cand);
-  if (t.id === 'pBack') drawCands($('oneTitle').value.trim());
+  if (t.id === 'pBack') { unstep(); picked = null; drawCands($('oneTitle').value.trim()); }
   if (t.id === 'pAll') { picked.ids.forEach(id => media[id].status !== 'NOT_YET_RELEASED' && picked.seen.add(id)); drawPicked(); }
   if (t.id === 'pNone') { picked.seen.clear(); drawPicked(); }
+  if (t.id === 'pOpen') {
+    const g = buildGroups().find(x => x.seasons.some(q => picked.ids.includes(q.m.id)));
+    shut($('add')); if (g) setTimeout(() => openDetail(g.root), 260);
+  }
   if (t.id === 'pAdd') {
     t.disabled = true; t.innerHTML = '<span class="spin"></span> Ajout…';
     try {
-      for (const id of picked.ids) if (entries[id] && !picked.seen.has(id)) await saveEntry(id, { status: 'PLANNING', progress: 0 });
       await addFranchise(picked.ids, [...picked.seen]);
       const g = buildGroups().find(x => x.seasons.some(s => s.m.id === picked.ids[0]));
-      $('add').close(); render(); if (g) toast(`« ${g.title} » ajouté dans « ${CAT[g.cat].l} »`);
+      shut($('add')); render(); if (g) toast(`« ${g.title} » ajouté dans « ${CAT[g.cat].l} »`);
     } catch { t.disabled = false; t.textContent = 'Ajouter à ma liste'; }
   }
 });
@@ -442,33 +542,70 @@ function parseLine(l) {
   return { seen, title };
 }
 let importing = false;
+const fixes = {};             // rows of a pasted list that wait for the person to choose: index -> {title, seen, cands}
+async function addById(id, seen) {
+  await expand([id], 0);
+  const chain = chainOf(id), ids = chain.map(m => m.id);
+  const dup = await addFranchise(ids, seen ? chain.filter(m => m.status !== 'NOT_YET_RELEASED').map(m => m.id) : []) === 'dup';
+  render();
+  return { dup, g: buildGroups().find(x => x.seasons.some(s => ids.includes(s.m.id))) };
+}
+const doneRow = (i, typed, { g, dup }) => { $('mi' + i).innerHTML = `${esc(typed)} → ${esc(g?.title || '')} <span class="muted">${dup ? 'déjà dans ta liste' + (g ? ', « ' + esc(CAT[g.cat].l) + ' »' : '') : esc(g ? CAT[g.cat].l : '')}</span>`; return !dup; };
+function drawFix(i) {
+  const f = fixes[i], row = $('mi' + i); row.className = 'fix';
+  row.innerHTML = `<p style="margin:0 0 8px"><b>« ${esc(f.title)} »</b> <span class="warn">${f.cands.length ? 'pas sûr : lequel est-ce ?' : 'introuvable : corrige le nom'}</span></p>
+    ${f.cands.length ? candList(f.cands, (j, c) => `data-fix="${i}" data-id="${c.id}"`) : ''}
+    <div class="row" style="margin-top:8px"><input class="txt" data-fixq="${i}" value="${esc(f.title)}" aria-label="Corriger le nom" style="flex:1 1 160px;min-height:40px">
+      <button class="btn sm ghost" type="button" data-refind="${i}">Chercher</button><button class="btn sm ghost" type="button" data-skip="${i}">Ignorer</button></div>`;
+}
+function importInfo(ok, total) {
+  const left = Object.keys(fixes).length;
+  $('manyInfo').textContent = `${ok} sur ${total} ajouté${ok > 1 ? 's' : ''}` + (importDup ? `, ${importDup} déjà dans ta liste` : '') + (left ? `, ${left} à vérifier ci-dessous.` : '.');
+}
+let importOk = 0, importDup = 0, importTotal = 0;
 $('manyGo').addEventListener('click', async () => {
   if (importing) return;
   const lines = $('manyText').value.split(/\n/).map(l => l.trim()).filter(Boolean); if (!lines.length) return;
   importing = true; $('manyGo').disabled = true;
+  for (const k of Object.keys(fixes)) delete fixes[k];
   const rows = lines.map(parseLine).filter(r => r.title);
   $('manyOut').innerHTML = rows.map((r, i) => `<div id="mi${i}">${esc(r.title)} <span class="muted">en attente</span></div>`).join('');
-  let ok = 0;
+  importOk = 0; importDup = 0; importTotal = rows.length;
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i], row = $('mi' + i);
     $('manyInfo').innerHTML = `<span class="spin"></span> ${i + 1} sur ${rows.length}`;
     onWait = sec => { $('manyInfo').innerHTML = sec ? `<span class="spin"></span> ${i + 1} sur ${rows.length} : AniList demande une pause, reprise dans ${sec} s` : `<span class="spin"></span> ${i + 1} sur ${rows.length}`; };
     try {
-      const res = await search(r.title);
-      if (!res.length) { row.innerHTML = `${esc(r.title)} <span class="warn">introuvable</span>`; continue; }
-      await expand([res[0].id], 0);
-      const chain = chainOf(res[0].id), ids = chain.map(m => m.id);
-      await addFranchise(ids, r.seen ? chain.filter(m => m.status !== 'NOT_YET_RELEASED').map(m => m.id) : []);
-      const g = buildGroups().find(x => x.seasons.some(s => s.m.id === ids[0]));
-      row.innerHTML = `${esc(r.title)} → ${esc(g?.title || res[0].title)} <span class="muted">${esc(g ? CAT[g.cat].l : '')}</span>`; ok++;
-      render();
+      const f = await findAnime(r.title);
+      if (!f.sure || !f.cands.length) { fixes[i] = { ...r, cands: f.cands }; drawFix(i); continue; }
+      if (doneRow(i, r.title, await addById(f.cands[0].id, r.seen))) importOk++; else importDup++;
     } catch (err) { row.innerHTML = `${esc(r.title)} <span class="warn">${esc(errText(err))}</span>`; if (err.code === 'net' || err.code === 'auth') break; }
   }
   onWait = null;
-  $('manyInfo').textContent = `Terminé : ${ok} sur ${rows.length} ajouté${ok > 1 ? 's' : ''}.`;
-  if (ok === rows.length) $('manyText').value = '';
+  importInfo(importOk, importTotal);
+  $('manyOut').querySelector('.fix')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  if (importOk + importDup === rows.length) $('manyText').value = '';
   importing = false; $('manyGo').disabled = false;
 });
+$('manyOut').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const i = t.dataset.fix ?? t.dataset.refind ?? t.dataset.skip, f = fixes[i]; if (!f) return;
+  if (t.dataset.skip != null) { delete fixes[i]; $('mi' + i).className = ''; $('mi' + i).innerHTML = `${esc(f.title)} <span class="muted">ignoré</span>`; importInfo(importOk, importTotal); return; }
+  if (t.dataset.fix != null) {
+    $('mi' + i).innerHTML = wait('Ajout…');
+    try { const r = await addById(+t.dataset.id, f.seen); delete fixes[i]; $('mi' + i).className = ''; if (doneRow(i, f.title, r)) importOk++; else importDup++; importInfo(importOk, importTotal); }
+    catch (err) { drawFix(i); toast(errText(err)); }
+    return;
+  }
+  const q = parseLine($('manyOut').querySelector(`[data-fixq="${i}"]`).value).title; if (!q) return;
+  $('mi' + i).innerHTML = wait('Je cherche…');
+  try {
+    const r = await findAnime(q);
+    if (r.sure && r.cands.length) { const a = await addById(r.cands[0].id, f.seen); delete fixes[i]; $('mi' + i).className = ''; if (doneRow(i, q, a)) importOk++; else importDup++; importInfo(importOk, importTotal); }
+    else { fixes[i] = { ...f, title: q, cands: r.cands }; drawFix(i); }
+  } catch (err) { drawFix(i); toast(errText(err)); }
+});
+$('manyOut').addEventListener('keydown', e => { const i = e.target.dataset?.fixq; if (i != null && e.key === 'Enter') { e.preventDefault(); $('manyOut').querySelector(`[data-refind="${i}"]`).click(); } });
 
 /* ---------- recommendations ---------- */
 $('recBtn').addEventListener('click', async () => {
@@ -478,14 +615,14 @@ $('recBtn').addEventListener('click', async () => {
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
   try {
     const ids = base.map(g => (g.rel.at(-1) || g.seasons[0]).m.id);
-    const d = await gql('query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{id title{romaji english userPreferred} format seasonYear startDate{year} coverImage{large color} isAdult genres externalLinks{site} relations{edges{relationType node{type format}}}}}}}}}', { ids });
+    const d = await gql('query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{id title{romaji english userPreferred} format seasonYear startDate{year month} coverImage{large color} isAdult genres externalLinks{site} relations{edges{relationType node{type format startDate{year month}}}}}}}}}}', { ids });
     const score = new Map();
     for (const m of d.Page.media) {
       const from = base.find(g => g.seasons.some(s => s.m.id === m.id))?.title || '';
       for (const n of m.recommendations?.nodes || []) {
         const r = n.mediaRecommendation; if (!r || r.isAdult || mine.has(r.id)) continue;
         if (!(r.externalLinks || []).some(l => /crunchyroll/i.test(l.site))) continue;
-        if ((r.relations?.edges || []).some(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && MAIN.has(e.node.format))) continue;
+        if (isSequel(r)) continue;
         const x = score.get(r.id) || { r, s: 0, from: [] }; x.s += Math.max(1, n.rating || 0); if (from && !x.from.includes(from)) x.from.push(from); score.set(r.id, x);
       }
     }
@@ -549,36 +686,94 @@ $('account').addEventListener('input', e => {
 });
 $('account').addEventListener('click', async e => {
   const t = e.target.closest('button,a'); if (!t) return;
-  if (t.dataset.close != null) { $('account').close(); return; }
+  if (t.dataset.close != null) { shut($('account')); return; }
   if (t.id === 'accLogin' && !clientId) { e.preventDefault(); $('accClient').focus(); return; }
   if (t.id === 'accDirect') { t.disabled = true; location.href = authUrl(); return; }
-  if (t.id === 'accSync') { $('account').close(); pull(); }
+  if (t.id === 'accSync') { shut($('account')); pull(); }
   if (t.id === 'accOut') { logout(); drawAccount(); render(); toast('Cet appareil est déconnecté. Ta liste reste sur AniList.'); }
   if (t.id === 'accGo') {
     const v = $('accToken').value.trim().replace(/\s+/g, '');
     if (v.length < 40) { $('accInfo').textContent = "Ce code semble incomplet : copie tout le texte affiché par AniList."; return; }
     t.disabled = true; $('accInfo').innerHTML = '<span class="spin"></span> Vérification…';
-    try { await connect(v); $('accToken').value = ''; $('account').close(); }
+    try { await connect(v); $('accToken').value = ''; shut($('account')); }
     catch (err) { t.disabled = false; $('accInfo').textContent = err.code === 'auth' ? "AniList refuse ce code : recommence l'étape 3." : errText(err); }
   }
 });
 
+/* ---------- sheets: open, close, swipe down, Android back ---------- */
+// Each open sheet (and the « seasons » step of the add sheet) is one history entry, so the phone's
+// back gesture — a swipe from the left or right edge — closes it instead of leaving the app.
+let depth = 0, ignorePop = false, pickedStep = false;
+if (history.state?.sheet) history.replaceState(null, '');   // a reload leaves no sheet open
+const SHEETS = () => [$('detail'), $('add'), $('account')];
+function openSheet(d) {
+  if (d.open) return;
+  d.classList.remove('closing'); d.style.transform = '';
+  d.showModal();
+  history.pushState({ sheet: d.id }, ''); depth++;
+}
+function step() { if (pickedStep) return; pickedStep = true; history.pushState({ sheet: 'add', step: 1 }, ''); depth++; }
+function unstep() { if (!pickedStep) return; pickedStep = false; depth--; ignorePop = true; history.back(); }
+// Close with the exit motion, then really close.
+function shut(d) {
+  if (!d.open || d.classList.contains('closing')) return;
+  d.classList.add('closing');
+  setTimeout(() => { d.close(); d.classList.remove('closing'); d.style.transform = ''; }, 240);
+}
+for (const d of SHEETS()) d.addEventListener('close', () => {
+  if (d.id === 'add') pickedStep = false;
+  if (depth > 0 && !SHEETS().some(x => x.open)) { const n = depth; depth = 0; ignorePop = true; history.go(-n); }
+});
+addEventListener('popstate', () => {
+  if (ignorePop) { ignorePop = false; return; }
+  depth = Math.max(0, depth - 1);
+  const d = SHEETS().find(x => x.open); if (!d) return;
+  if (d.id === 'add' && pickedStep) { pickedStep = false; picked = null; drawCands($('oneTitle').value.trim()); return; }
+  shut(d);
+});
+// On a phone, pull a sheet down from its top to close it.
+const phone = matchMedia('(max-width: 600px)');
+function swipeable(d) {
+  let y0 = 0, t0 = 0, dy = 0, armed = false, drag = false;
+  d.addEventListener('touchstart', e => {
+    armed = phone.matches && e.touches.length === 1 && d.scrollTop <= 0 && !d.classList.contains('closing') && !e.target.closest('textarea, input, select');
+    y0 = e.touches[0].clientY; dy = 0; drag = false;
+  }, { passive: true });
+  d.addEventListener('touchmove', e => {
+    if (!armed) return;
+    if (e.touches.length > 1) { armed = false; return; }
+    const y = e.touches[0].clientY - y0;
+    if (y < 0 || d.scrollTop > 0) { if (!drag) armed = false; return; }
+    if (e.cancelable) e.preventDefault();
+    if (!drag && y > 6) { drag = true; t0 = Date.now(); d.classList.add('dragging'); }
+    if (drag) { dy = y; d.style.transform = `translateY(${dy}px)`; }
+  }, { passive: false });
+  const end = () => {
+    if (!drag) { armed = false; return; }
+    const v = dy / Math.max(1, Date.now() - t0);
+    drag = armed = false; d.classList.remove('dragging'); d.style.transform = '';
+    if (dy > 120 || (v > 0.45 && dy > 30)) shut(d);   // far enough, or a quick flick
+  };
+  d.addEventListener('touchend', end); d.addEventListener('touchcancel', end);
+}
+SHEETS().forEach(swipeable);
+
 /* ---------- toast & events ---------- */
 let toastT;
-function toast(msg) { $('toastMsg').textContent = msg; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 3800); }
+function toast(msg) { $('toastMsg').textContent = msg; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 3800); }
 document.addEventListener('click', e => {
   const c = e.target.closest('.card'); if (c) { openDetail(c.dataset.root); return; }
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; render(); return; }
   const ad = e.target.closest('[data-add]'); if (ad) { openAdd(ad.dataset.add); return; }
-  if (e.target.closest('[data-account]')) { drawAccount(); $('account').showModal(); }
+  if (e.target.closest('[data-account]')) { drawAccount(); openSheet($('account')); }
 });
-for (const d of [$('add'), $('detail'), $('account')]) d.addEventListener('click', e => { if (e.target === d) d.close(); });
-$('add').addEventListener('click', e => { if (e.target.closest('[data-close]')) $('add').close(); });
-function openAdd(which) { setTab(which === 'many'); $('add').showModal(); (which === 'many' ? $('manyText') : $('oneTitle')).focus(); }
+for (const d of [$('add'), $('detail'), $('account')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
+$('add').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('add')); });
+function openAdd(which) { setTab(which === 'many'); openSheet($('add')); (which === 'many' ? $('manyText') : $('oneTitle')).focus(); }
 function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tabMany').setAttribute('aria-selected', many); $('paneOne').hidden = many; $('paneMany').hidden = !many; }
 $('addBtn').addEventListener('click', () => openAdd('one'));
 $('tabOne').addEventListener('click', () => setTab(false)); $('tabMany').addEventListener('click', () => setTab(true));
-$('syncBtn').addEventListener('click', () => { drawAccount(); $('account').showModal(); });
+$('syncBtn').addEventListener('click', () => { drawAccount(); openSheet($('account')); });
 $('q').addEventListener('input', render); $('sort').addEventListener('change', render);
 // Stay in step with the other devices: on return to the app, and every 90 s while it is open.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && now() - lastPull > 20e3) pull(true); });
