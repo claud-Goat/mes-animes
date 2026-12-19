@@ -757,6 +757,15 @@ function swipeable(d) {
   d.addEventListener('touchend', end); d.addEventListener('touchcancel', end);
 }
 SHEETS().forEach(swipeable);
+// In the Android app, Android's back gesture comes here: it closes the open sheet (or step),
+// and from the main screen it leaves the app, as usual on Android.
+const CapApp = window.Capacitor?.Plugins?.App;
+CapApp?.addListener?.('backButton', () => {
+  const d = SHEETS().find(x => x.open);
+  if (depth > 0) history.back();
+  else if (d) shut(d);
+  else (CapApp.minimizeApp || CapApp.exitApp).call(CapApp);
+});
 
 /* ---------- toast & events ---------- */
 let toastT;
