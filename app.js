@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219174455';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219174815';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -304,7 +304,7 @@ function render() {
 
 /* ---------- detail ---------- */
 // Sections of the sheet that fold away. Which ones are open is remembered for every sheet.
-const secOpen = { seasons: true, info: false, where: true, notes: false, ...LS.get('ma.sections', {}) };
+const secOpen = { sum: true, seasons: true, info: false, where: true, notes: false, ...LS.get('ma.sections', {}) };
 let sumOpen = false;
 const sec = (key, title, sub, body) => `<details class="sec" data-sec="${key}" ${secOpen[key] ? 'open' : ''}><summary><span class="sec-t">${title}</span><span class="sec-s">${esc(sub)}</span><span class="chev" aria-hidden="true"></span></summary><div class="sec-b">${body}</div></details>`;
 function openDetail(root) { if (+root !== openRoot) sumOpen = false; openRoot = +root; drawDetail(); openSheet($('detail')); fitSum(); }
@@ -330,10 +330,10 @@ function drawDetail() {
     <button class="x" type="button" data-close aria-label="Fermer">×</button></div>
   <div class="db" style="--c:var(--c-${g.cat})">
     <div class="row"><span class="pill">${CAT[g.cat].l}</span><span class="muted">${esc(badge(g))}</span></div>
-    ${desc ? `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum">${esc(desc)}</p>
-      <div class="sum-more"><a class="muted" href="https://translate.google.com/?sl=en&tl=fr&op=translate&text=${encodeURIComponent(desc.slice(0, 1400))}" target="_blank" rel="noopener">Traduire en français</a>
-      <button class="more" type="button" id="dMore" aria-expanded="${sumOpen}" aria-controls="dSum" hidden>${sumOpen ? 'Réduire' : 'Lire la suite'}</button></div></div>` : ''}
     <div class="secs">
+    ${desc ? sec('sum', 'Résumé', desc.split(/[.!?](\s|$)/)[0], `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum">${esc(desc)}</p>
+      <div class="sum-more"><a class="muted" href="https://translate.google.com/?sl=en&tl=fr&op=translate&text=${encodeURIComponent(desc.slice(0, 1400))}" target="_blank" rel="noopener">Traduire en français</a>
+      <button class="more" type="button" id="dMore" aria-expanded="${sumOpen}" aria-controls="dSum" hidden>${sumOpen ? 'Réduire' : 'Lire la suite'}</button></div></div>`) : ''}
     ${sec('seasons', 'Saisons', `${g.seenN} sur ${g.rel.length} vue${g.seenN > 1 ? 's' : ''}`, `
       ${g.rel.length > 1 ? '<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn sm ghost" type="button" id="dAll">Tout cocher</button></div>' : ''}
       <div class="seasons">${g.seasons.map(s => {
@@ -375,6 +375,7 @@ async function saveNote(mid, v) {
 $('detail').addEventListener('change', e => { const t = e.target; if (t.dataset.mid && t.type === 'checkbox') toggleSeason(openRoot, +t.dataset.mid, t.checked); });
 $('detail').addEventListener('toggle', e => {
   const k = e.target.dataset?.sec; if (!k) return;
+  if (k === 'sum' && e.target.open) fitSum();
   secOpen[k] = e.target.open; LS.set('ma.sections', secOpen);
 }, true);
 $('detail').addEventListener('click', async e => {
@@ -831,6 +832,8 @@ if (back) {
   render(); connect(back).catch(err => { syncErr = err.code === 'auth' ? 'AniList a refusé la connexion : touche ici pour réessayer.' : errText(err); setSync(); toast(syncErr); });
 } else { render(); pull(true); }
 /* ---------- updates ---------- */
+{ const v = VERSION.match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/);
+  if (v) $('ver').textContent = 'Version du ' + new Date(Date.UTC(+v[1], v[2] - 1, +v[3], +v[4], +v[5])).toLocaleString('fr-BE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') + '.'; }
 // Android keeps the app alive in the background, so reopening it shows the same page without loading anything.
 // Each time the app comes back to the front (and every 30 minutes), it asks for version.json, never from the
 // cache; when a newer version is online, it reloads at a calm moment: no sheet open, nothing being typed.

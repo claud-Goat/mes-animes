@@ -192,3 +192,4 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 .sum-more a{font-size:13px}
 .more{background:none;border:0;padding:0 2px;min-height:40px;color:var(--shu);font-weight:700;font-size:15px}
 @media(prefers-reduced-motion:reduce){.sec::details-content,.chev,.sec-s{transition:none}}
+.secs{border-top:0}.secs>.sec:first-child{border-top:1px solid var(--line)}
