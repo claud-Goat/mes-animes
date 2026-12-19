@@ -1,6 +1,6 @@
 {
-  "name": "Mes animés",
-  "short_name": "Mes animés",
+  "name": "Yume",
+  "short_name": "Yume",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#081A30",
