@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219180601';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219181146';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -409,14 +409,14 @@ $('detail').addEventListener('close', () => { const n = $('dNotes'); if (n) { cl
 /* ---------- add one ---------- */
 let cands = [], candsSure = true, picked = null, reqN = 0;
 const wait = t => `<div class="wait"><span class="spin"></span>${esc(t)}</div>`;
-const CAND = 'id title{romaji english userPreferred} synonyms format status episodes seasonYear startDate{year month} coverImage{large color} studios(isMain:true){nodes{name}} relations{edges{relationType node{type format startDate{year month}}}}';
+const CAND = 'id title{romaji english userPreferred} synonyms format status episodes seasonYear startDate{year month} coverImage{large color} studios(isMain:true){nodes{name}} relations{edges{relationType node{type format startDate{year month}}}} popularity';
 const SERIES = new Set(['TV', 'TV_SHORT', 'ONA']), when = d => (d?.year || 9999) * 100 + (d?.month || 12);
 // A sequel: a series (not a film or special) came out before it and AniList calls that one its prequel.
 const isSequel = m => (m.relations?.edges || []).some(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && SERIES.has(e.node.format) && when(e.node.startDate) <= when(m.startDate));
-const toCand = m => ({ id: m.id, title: m.title.english || m.title.userPreferred || m.title.romaji, romaji: m.title.romaji, names: [m.title.english, m.title.romaji, ...(m.synonyms || [])].filter(Boolean), year: m.startDate?.year || m.seasonYear, format: m.format, status: m.status, cover: m.coverImage?.large || '', studio: m.studios?.nodes?.[0]?.name || '', sequel: isSequel(m) });
+const toCand = m => ({ pop: m.popularity || 0, id: m.id, title: m.title.english || m.title.userPreferred || m.title.romaji, romaji: m.title.romaji, names: [m.title.english, m.title.romaji, ...(m.synonyms || [])].filter(Boolean), year: m.startDate?.year || m.seasonYear, format: m.format, status: m.status, cover: m.coverImage?.large || '', studio: m.studios?.nodes?.[0]?.name || '', sequel: isSequel(m) });
 async function search(q) {
   const d = await gql(`query($s:String){Page(perPage:12){media(search:$s,type:ANIME,isAdult:false,sort:SEARCH_MATCH){${CAND}}}}`, { s: q });
-  const all = d.Page.media.map(toCand), firsts = all.filter(x => !x.sequel);
+  const all = d.Page.media.map(toCand), firsts = all.filter(x => !x.sequel || fitNames(q, x.names) >= 0.97);
   return (firsts.length ? firsts : all).slice(0, 8);
 }
 
@@ -486,7 +486,7 @@ async function nearby(q, max = 6) {
     let best = 0;
     for (const v of t.v) { const x = fit(pq, v, memo); if (x > best) best = x; }
     for (const v of t.h) { const x = 0.96 * fit(pq, v, memo); if (x > best) best = x; }
-    if (best >= 0.5) hits.push({ id: t.id, sq: t.sq, s: best - t.rank / list.length * 0.15 });
+    if (best >= 0.5) hits.push({ id: t.id, sq: t.sq && best < 0.97, s: best - t.rank / list.length * 0.15 });
   }
   hits.sort((a, b) => b.s - a.s);
   const firsts = hits.filter(h => !h.sq);
@@ -494,16 +494,21 @@ async function nearby(q, max = 6) {
 }
 // Looks q up on AniList. sure: the first result is plainly the one typed; otherwise cands holds
 // the likeliest ones, misspellings included, for the person to choose.
+// « aot s4 », « mha saison 2 », « kny season 3 » : the season is dropped, the whole series is added anyway.
+const noSeason = q => q.replace(/[\s,:–-]*\b(?:s|saison|season|part|partie)\s*\d+\s*$/i, '').trim() || q;
+// Best match first; names that fit equally well (« JJK » is also an obscure 2025 anime) go to the most popular.
+const byFit = (a, b) => (Math.round(b.s * 50) - Math.round(a.s * 50)) || (b.c.pop - a.c.pop);
 async function findAnime(q) {
+  q = noSeason(q);
   const res = await search(q);
-  const scored = res.map(c => ({ c, s: fitNames(q, c.names) }));
-  if (scored.length && scored[0].s >= 0.85) return { sure: true, cands: res };
+  const scored = res.map(c => ({ c, s: fitNames(q, c.names) })).sort(byFit);
+  if (scored.length && scored[0].s >= 0.85) return { sure: true, cands: scored.map(x => x.c) };
   const near = await nearby(q);
   const known = new Set(res.map(c => c.id)), more = near.filter(h => !known.has(h.id)).map(h => h.id);
   let extra = [];
   if (more.length) { const d = await gql(`query($ids:[Int]){Page(perPage:12){media(id_in:$ids,type:ANIME){${CAND}}}}`, { ids: more }); extra = d.Page.media.map(toCand); }
   const all = [...scored, ...extra.map(c => ({ c, s: fitNames(q, c.names) }))].filter(x => x.s >= 0.4 || res.includes(x.c));
-  all.sort((a, b) => b.s - a.s);
+  all.sort(byFit);
   const top = all[0]?.s || 0;
   return { sure: false, cands: all.filter((x, k) => k < 2 || x.s >= top - 0.2).slice(0, 5).map(x => x.c) };
 }
