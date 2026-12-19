@@ -23,7 +23,7 @@ const CATS = [
 const CAT = Object.fromEntries(CATS.map(c => [c.k, c]));
 const GENRES = { Action: 'Action', Adventure: 'Aventure', Comedy: 'Comédie', Drama: 'Drame', Ecchi: 'Ecchi', Fantasy: 'Fantasy', Horror: 'Horreur', 'Mahou Shoujo': 'Magical girl', Mecha: 'Mecha', Music: 'Musique', Mystery: 'Mystère', Psychological: 'Psychologique', Romance: 'Romance', 'Sci-Fi': 'Science-fiction', 'Slice of Life': 'Tranche de vie', Sports: 'Sport', Supernatural: 'Surnaturel', Thriller: 'Thriller' };
 const MAIN = new Set(['TV', 'TV_SHORT', 'ONA', 'MOVIE']);
-const FIELDS = 'id title{romaji english userPreferred} format status episodes seasonYear startDate{year month day} nextAiringEpisode{episode airingAt} coverImage{extraLarge large color} bannerImage genres description(asHtml:false) isAdult siteUrl externalLinks{site type language url} relations{edges{relationType node{id type format status}}}';
+const FIELDS = 'id title{romaji english userPreferred} format status episodes seasonYear startDate{year month day} nextAiringEpisode{episode airingAt} coverImage{extraLarge large color} bannerImage genres description(asHtml:false) isAdult siteUrl externalLinks{site type language url notes isDisabled} relations{edges{relationType node{id type format status}}}';
 
 /* ---------- state ---------- */
 let token = LS.get('ma.token', null), viewer = LS.get('ma.viewer', null), clientId = CLIENT_ID_DEFAULT || LS.get('ma.client', '');
@@ -72,6 +72,17 @@ function errText(e) {
 }
 function plainText(s) { if (!s) return ''; const d = new DOMParser().parseFromString(String(s).replace(/<br\s*\/?>/gi, '\n'), 'text/html'); return (d.body.textContent || '').split(/\n\s*\n/).map(p => p.trim()).filter(p => p && !/^\(?(source|sources)\s*:/i.test(p) && !/^note\s*:/i.test(p) && !/^\[written by/i.test(p)).join('\n\n').replace(/\s*\((source|sources)\s*:[^)]*\)\s*$/i, '').trim(); }
 const short = t => t.length > 30 && t.includes(': ') ? t.slice(0, t.indexOf(': ')) : t;
+// Streaming links, kept only for platforms that exist in Belgium (YouTube anime playlists are mostly blocked outside Asia), each pointing at the anime's own page there.
+const BE_SITES = /^(crunchyroll|netflix|amazon prime video|prime video|disney plus|disney\+|adn|animation digital network|hidive|max|hbo max|apple tv\+?)$/i;
+function fixLink(l) {
+  let u; try { u = new URL(String(l.url || '').replace(/^http:\/\//i, 'https://')); } catch { return null; }
+  if (u.protocol !== 'https:') return null;
+  const site = /crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site;
+  if (!BE_SITES.test(site) || l.isDisabled) return null;
+  if (/crunchyroll\.com$/i.test(u.hostname)) u.hostname = 'www.crunchyroll.com';                      // beta.crunchyroll.com is gone
+  if (/netflix\.com$/i.test(u.hostname)) u.pathname = u.pathname.replace(/^\/[a-z]{2}(-[a-z]{2})?\//i, '/').replace(/^\/watch\//, '/title/'); // the Belgian catalogue, not another country's
+  return { site, lang: l.language || '', url: u.href };
+}
 function slim(m) {
   const edges = m.relations?.edges || [];
   return {
@@ -81,7 +92,7 @@ function slim(m) {
     cover: m.coverImage?.extraLarge || m.coverImage?.large || '', color: m.coverImage?.color || '', banner: m.bannerImage || '',
     genres: (m.genres || []).filter(g => GENRES[g]).map(g => GENRES[g]), adult: !!m.isAdult, url: m.siteUrl || ('https://anilist.co/anime/' + m.id),
     desc: plainText(m.description).slice(0, 1600),
-    links: (m.externalLinks || []).filter(l => l.type === 'STREAMING' && /^https:\/\//.test(l.url || '')).map(l => ({ site: l.site, lang: l.language || '', url: l.url })),
+    links: (m.externalLinks || []).filter(l => l.type === 'STREAMING').map(fixLink).filter(Boolean), v: 3,
     rel: edges.filter(e => e.node?.type === 'ANIME' && (e.relationType === 'SEQUEL' || e.relationType === 'PREQUEL')).map(e => ({ t: e.relationType, id: e.node.id, f: e.node.format })),
     src: (edges.find(e => e.relationType === 'SOURCE' || (e.relationType === 'ADAPTATION' && e.node?.type === 'MANGA'))?.node?.status) || '',
     at: now(),
@@ -104,7 +115,7 @@ async function expand(seeds, maxAge = 12 * 3600e3) {
     while (stack.length) {
       const x = stack.pop(); if (seen.has(x)) continue; seen.add(x);
       const m = media[x];
-      if (!m || (now() - (m.at || 0) > maxAge && !done.has(x))) { want.add(x); continue; }
+      if (!m || ((m.v !== 3 || now() - (m.at || 0) > maxAge) && !done.has(x))) { want.add(x); continue; }
       for (const n of links(m)) stack.push(n);
     }
     if (!want.size) break;
@@ -306,6 +317,7 @@ function drawDetail() {
     const k = l.site.toLowerCase(); if (!sites.has(k)) sites.set(k, { site: l.site, url: l.url, langs: new Set(), seasons: [] });
     const x = sites.get(k); if (l.lang) x.langs.add(l.lang); if (!x.seasons.includes(s.label)) x.seasons.push(s.label);
   }
+  if (!sites.has('crunchyroll')) sites.set('crunchyroll', { site: 'Crunchyroll', url: 'https://www.crunchyroll.com/search?q=' + encodeURIComponent(g.title), langs: new Set(), seasons: [], search: true });
   const where = [...sites.values()].sort((a, b) => (/crunchyroll/i.test(b.site) ? 1 : 0) - (/crunchyroll/i.test(a.site) ? 1 : 0));
   const LANG = { French: 'français', English: 'anglais', Japanese: 'japonais', Spanish: 'espagnol', German: 'allemand', Italian: 'italien', Portuguese: 'portugais' };
   const nextTxt = g.air ? `${g.air.label} en diffusion` + (g.air.m.next ? `, épisode ${g.air.m.next.episode} le ${fmtDate(g.air.m.next.airingAt)}` : '')
@@ -335,7 +347,7 @@ function drawDetail() {
         <dt>Catégorie</dt><dd>${esc(g.genres.join(', ') || 'Inconnue')}</dd>
       </dl>
       <p class="legend">La frise sous l'affiche : barre pleine, saison vue ; à moitié pleine, saison en cours de diffusion pas encore cochée ; vide, sortie mais pas vue ; en tirets, annoncée ; en pointillés, suite probable mais pas encore annoncée.</p>`)}
-    ${sec('where', 'Où regarder', where.length ? where.map(w => w.site).join(', ') : 'Aucune plateforme connue', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
+    ${sec('where', 'Où regarder', where.some(w => !w.search) ? where.filter(w => !w.search).map(w => w.site).join(', ') : 'Chercher sur Crunchyroll', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${w.search ? 'Pas trouvé dans les infos d’AniList : chercher sur Crunchyroll' : esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
       <p class="muted" style="margin:8px 0 0">La VF et les sous-titres dépendent de la plateforme et de ton pays : vérifie sur la page de l'animé.</p>` : '<p class="muted" style="margin:0">Aucune plateforme de streaming connue pour cet animé.</p>')}
     ${sec('notes', 'Mes notes', (entries[noteMid]?.notes || '').split('\n')[0] || 'Aucune note', `<textarea id="dNotes" data-mid="${noteMid}" aria-label="Mes notes" placeholder="Où j'en suis, mon avis…"></textarea>`)}
     </div>
