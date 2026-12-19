@@ -358,7 +358,7 @@ async function search(q) {
 }
 const FORMAT = { TV: 'série', TV_SHORT: 'série courte', ONA: 'série web', MOVIE: 'film', OVA: 'OAV', SPECIAL: 'spécial' };
 $('oneForm').addEventListener('submit', async e => {
-  e.preventDefault(); const q = $('oneTitle').value.trim(); if (!q) return;
+  e.preventDefault(); const q = parseLine($('oneTitle').value).title; if (!q) return;
   const my = ++reqN; $('oneGo').disabled = true; picked = null;
   $('oneOut').innerHTML = wait('Je cherche sur AniList…');
   try { cands = await search(q); if (my === reqN) drawCands(q); }
@@ -412,16 +412,22 @@ $('oneOut').addEventListener('click', async e => {
 $('add').addEventListener('close', () => { reqN++; cands = []; picked = null; $('oneTitle').value = ''; $('oneOut').innerHTML = ''; $('oneGo').disabled = false; });
 
 /* ---------- add many ---------- */
+// A line of a pasted list: drops the tick boxes ([], [ ], [v], (x), ☐, ☑, ✓…) wherever they stand;
+// a ticked one ([v], [x], ☑, ✓…) means « seen ».
+const MARK = /\[\s*([xXvV✓✔]?)\s*\]|\(\s*([xXvV✓✔]?)\s*\)|[☐☑✅✓✔]\uFE0F?/g;
+function parseLine(l) {
+  let seen = false;
+  let title = l.replace(MARK, (m, a, b) => { if (a || b || /[☑✅✓✔]/.test(m)) seen = true; return ' '; });
+  title = title.replace(/^\s*[-*•]\s*/, '');
+  title = title.replace(/\s+/g, ' ').trim();
+  return { seen, title };
+}
 let importing = false;
 $('manyGo').addEventListener('click', async () => {
   if (importing) return;
   const lines = $('manyText').value.split(/\n/).map(l => l.trim()).filter(Boolean); if (!lines.length) return;
   importing = true; $('manyGo').disabled = true;
-  const rows = lines.map(l => {
-    const seen = /^(-\s*)?(\[[xXvV✓✔]\]|\([xXvV]\)|✓|✔|✅|☑|[xXvV]\s)/.test(l);
-    const title = l.replace(/^(-\s*)?(\[[xXvV✓✔ ]?\]|\([xXvV]\)|✓|✔️?|✅|☑️?|[xXvV]\s|[-*•]\s)\s*/, '').replace(/^[-*•]\s*/, '').trim();
-    return { seen, title };
-  }).filter(r => r.title);
+  const rows = lines.map(parseLine).filter(r => r.title);
   $('manyOut').innerHTML = rows.map((r, i) => `<div id="mi${i}">${esc(r.title)} <span class="muted">en attente</span></div>`).join('');
   let ok = 0;
   for (let i = 0; i < rows.length; i++) {
