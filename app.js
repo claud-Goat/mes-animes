@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219175722';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219180601';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -517,11 +517,23 @@ $('oneForm').addEventListener('submit', async e => {
   finally { if (my === reqN) $('oneGo').disabled = false; }
 });
 const inList = () => new Set(buildGroups().flatMap(g => g.seasons.map(s => s.m.id)));
+// « Ajouter les N » : every proposal that is not in the list yet, to discover the others too. Shown for 2 or more.
+const notMine = cs => { const mine = inList(); return cs.filter(c => !mine.has(c.id)); };
+const allBtn = (cs, attr) => { const n = notMine(cs).length; return n > 1 ? `<div class="row" style="margin-top:8px"><button class="btn sm main" type="button" ${attr}>Ajouter les ${n}</button><span class="muted" style="font-size:13px">dans « À regarder »</span></div>` : ''; };
+async function addAll(cs, onStep) {
+  const done = [], todo = notMine(cs);
+  for (const c of todo) {
+    if (inList().has(c.id)) continue;           // already came in with a proposal added just before (a film of the same series)
+    onStep?.(c, done.length); const r = await addById(c.id, false); if (!r.dup) done.push(r.g?.title || c.title);
+  }
+  done.same = todo.length - done.length;          // proposals that were part of an anime added just before
+  return done;
+}
 const candList = (cs, attr) => { const mine = inList(); return `<div class="cands">${cs.map((c, i) => `<button class="cand" type="button" ${attr(i, c)}>
     ${c.cover ? `<img src="${esc(c.cover)}" alt="" loading="lazy">` : ''}<span><b>${esc(c.title)}</b><span>${esc([c.romaji !== c.title ? c.romaji : '', c.year, FORMAT[c.format] || '', c.studio].filter(Boolean).join(', '))}</span>${mine.has(c.id) ? '<span class="have">Déjà dans ta liste</span>' : ''}</span></button>`).join('')}</div>`; };
 function drawCands(q) {
   if (!cands.length) { $('oneOut').innerHTML = `<p class="warn">Aucun animé trouvé pour « ${esc(q)} ».</p><p class="muted">Vérifie l'orthographe, ou essaie le titre anglais ou japonais.</p>`; return; }
-  $('oneOut').innerHTML = `${candsSure ? '<p class="muted" style="margin:0 0 10px">Lequel est le tien ?</p>' : `<p style="margin:0 0 10px"><b>Pas trouvé exactement « ${esc(q)} ».</b> <span class="muted">Tu voulais dire :</span></p>`}${candList(cands, i => `data-cand="${i}"`)}`;
+  $('oneOut').innerHTML = `${candsSure ? '<p class="muted" style="margin:0 0 10px">Lequel est le tien ?</p>' : `<p style="margin:0 0 10px"><b>Pas trouvé exactement « ${esc(q)} ».</b> <span class="muted">Tu voulais dire :</span></p>`}${candList(cands, i => `data-cand="${i}"`)}${allBtn(cands, 'id="candAll"')}`;
 }
 async function pick(i) {
   const c = cands[i]; if (!c) return; const my = ++reqN;
@@ -550,6 +562,15 @@ $('oneOut').addEventListener('change', e => { const id = +e.target.dataset.pick;
 $('oneOut').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.cand != null) pick(+t.dataset.cand);
+  if (t.id === 'candAll') {
+    const q = $('oneTitle').value.trim(), all = cands.slice(), my = ++reqN;
+    try {
+      const done = await addAll(all, (c, k) => { $('oneOut').innerHTML = wait(`J'ajoute « ${c.title} »… `); });
+      if (my !== reqN) return;
+      $('oneOut').innerHTML = `<p style="margin:0"><b>${done.length} ajouté${done.length > 1 ? 's' : ''} dans « À regarder » :</b> ${esc(done.join(', '))}.</p>${done.same ? `<p class="muted" style="margin:8px 0 0">${done.same > 1 ? 'Les autres propositions faisaient' : "L'autre proposition faisait"} partie du même animé : ${done.same > 1 ? 'elles sont' : 'elle est'} dans sa fiche.</p>` : ''}<p class="muted" style="margin:8px 0 0">Ouvre leur fiche pour cocher ce que tu as déjà vu.</p>`;
+      toast(`${done.length} animé${done.length > 1 ? 's' : ''} ajouté${done.length > 1 ? 's' : ''}`);
+    } catch (err) { drawCands(q); toast(errText(err)); }
+  }
   if (t.id === 'pBack') { unstep(); picked = null; drawCands($('oneTitle').value.trim()); }
   if (t.id === 'pAll') { picked.ids.forEach(id => media[id].status !== 'NOT_YET_RELEASED' && picked.seen.add(id)); drawPicked(); }
   if (t.id === 'pNone') { picked.seen.clear(); drawPicked(); }
@@ -592,7 +613,7 @@ const doneRow = (i, typed, { g, dup }) => { $('mi' + i).innerHTML = `${esc(typed
 function drawFix(i) {
   const f = fixes[i], row = $('mi' + i); row.className = 'fix';
   row.innerHTML = `<p style="margin:0 0 8px"><b>« ${esc(f.title)} »</b> <span class="warn">${f.cands.length ? 'pas sûr : lequel est-ce ?' : 'introuvable : corrige le nom'}</span></p>
-    ${f.cands.length ? candList(f.cands, (j, c) => `data-fix="${i}" data-id="${c.id}"`) : ''}
+    ${f.cands.length ? candList(f.cands, (j, c) => `data-fix="${i}" data-id="${c.id}"`) + allBtn(f.cands, `data-all="${i}"`) : ''}
     <div class="row" style="margin-top:8px"><input class="txt" data-fixq="${i}" value="${esc(f.title)}" aria-label="Corriger le nom" style="flex:1 1 160px;min-height:40px">
       <button class="btn sm ghost" type="button" data-refind="${i}">Chercher</button><button class="btn sm ghost" type="button" data-skip="${i}">Ignorer</button></div>`;
 }
@@ -636,8 +657,17 @@ $('manyGo').addEventListener('click', async () => {
 });
 $('manyOut').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
-  const i = t.dataset.fix ?? t.dataset.refind ?? t.dataset.skip, f = fixes[i]; if (!f) return;
+  const i = t.dataset.fix ?? t.dataset.refind ?? t.dataset.skip ?? t.dataset.all, f = fixes[i]; if (!f) return;
   if (t.dataset.skip != null) { delete fixes[i]; $('mi' + i).className = ''; $('mi' + i).innerHTML = `${esc(f.title)} <span class="muted">ignoré</span>`; importInfo(importOk, importTotal); return; }
+  if (t.dataset.all != null) {
+    try {
+      const done = await addAll(f.cands, c => { $('mi' + i).innerHTML = wait(`J'ajoute « ${c.title} »…`); });
+      delete fixes[i]; $('mi' + i).className = '';
+      $('mi' + i).innerHTML = `${esc(f.title)} → ${esc(done.join(', '))} <span class="muted">${done.length} ajouté${done.length > 1 ? 's' : ''}, « À regarder »${done.same ? ` (${done.same > 1 ? 'les autres sont dans leur fiche' : "l'autre est dans sa fiche"})` : ''}</span>`;
+      importOk++; importInfo(importOk, importTotal);
+    } catch (err) { drawFix(i); toast(errText(err)); }
+    return;
+  }
   if (t.dataset.fix != null) {
     $('mi' + i).innerHTML = wait('Ajout…');
     try { const r = await addById(+t.dataset.id, f.seen); delete fixes[i]; $('mi' + i).className = ''; if (doneRow(i, f.title, r)) importOk++; else importDup++; importInfo(importOk, importTotal); }
