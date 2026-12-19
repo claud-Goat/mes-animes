@@ -1,0 +1,10 @@
+{
+  "name": "Mes animés",
+  "short_name": "Mes animés",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#1f2a44",
+  "theme_color": "#1f2a44",
+  "lang": "fr",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
