@@ -193,3 +193,9 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 .more{background:none;border:0;padding:0 2px;min-height:40px;color:var(--shu);font-weight:700;font-size:15px}
 @media(prefers-reduced-motion:reduce){.sec::details-content,.chev,.sec-s{transition:none}}
 .secs{border-top:0}.secs>.sec:first-child{border-top:1px solid var(--line)}
+/* Small totals above the list */
+.totals{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin:14px 0 4px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+.totals:empty{display:none}
+.totals b{color:var(--ink);font-weight:700}
+.totals span{display:inline-flex;align-items:center;gap:6px}
+.totals .dot{width:7px;height:7px;border-radius:50%;background:var(--c)}

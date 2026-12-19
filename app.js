@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219181146';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219181533';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -283,6 +283,9 @@ function card(g) {
 function render() {
   const all = buildGroups(), cnt = Object.fromEntries(CATS.map(c => [c.k, 0]));
   for (const g of all) cnt[g.cat]++;
+  // Totals over the whole list: seen = everything out is seen (Fini and À suivre), not seen = À regarder.
+  const seenN = cnt.done + cnt.waiting, pl = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  $('totals').innerHTML = all.length ? `<b>${pl(all.length, 'animé', 'animés')}</b><span><i class="dot" style="--c:var(--c-done)"></i>${pl(seenN, 'vu', 'vus')}</span><span><i class="dot" style="--c:var(--c-watching)"></i>${cnt.watching} en cours</span><span><i class="dot" style="--c:var(--c-todo)"></i>${pl(cnt.todo, 'pas vu', 'pas vus')}</span>` : '';
   $('tabs').innerHTML = `<button class="tab" type="button" data-f="all" aria-pressed="${filter === 'all'}">Tout<sup>${all.length}</sup></button>` +
     CATS.map(c => `<button class="tab" type="button" data-f="${c.k}" aria-pressed="${filter === c.k}" style="--c:var(--c-${c.k})"><span class="sw"></span>${c.l}<sup>${cnt[c.k]}</sup></button>`).join('');
   if (!all.length) {
