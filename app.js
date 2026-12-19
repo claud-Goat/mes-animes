@@ -3,7 +3,8 @@
 'use strict';
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
-const HOME = 'https://claud-goat.github.io/mes-animes/';                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const HOME = 'https://claud-goat.github.io/mes-animes/';
+const VERSION = '20261219174405';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -830,3 +831,29 @@ if (back) {
   render(); connect(back).catch(err => { syncErr = err.code === 'auth' ? 'AniList a refusé la connexion : touche ici pour réessayer.' : errText(err); setSync(); toast(syncErr); });
 } else { render(); pull(true); }
 })();
+
+/* ---------- updates ---------- */
+// Android keeps the app alive in the background, so reopening it shows the same page without loading anything.
+// Each time the app comes back to the front (and every 30 minutes), it asks for version.json, never from the
+// cache; when a newer version is online, it reloads at a calm moment: no sheet open, nothing being typed.
+let newer = false;
+async function checkVersion() {
+  if (!location.href.startsWith(HOME)) return;
+  try {
+    const r = await fetch(HOME + 'version.json?t=' + Date.now(), { cache: 'no-store' });
+    const v = r.ok && String((await r.json()).v);
+    // Once per version and per 2 minutes at most: if GitHub still serves the old page, don't loop.
+    const last = JSON.parse(sessionStorage.getItem('ma.reload') || '{}');
+    if (v && v !== VERSION && !(last.v === v && Date.now() - last.t < 120e3)) newer = v;
+  } catch { return; }
+  reloadIfCalm();
+}
+function reloadIfCalm() {
+  if (!newer || SHEETS().some(d => d.open) || document.activeElement?.matches?.('input, textarea')) return;
+  sessionStorage.setItem('ma.reload', JSON.stringify({ v: newer, t: Date.now() }));
+  newer = false; location.reload();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkVersion(); });
+SHEETS().forEach(d => d.addEventListener('close', () => setTimeout(reloadIfCalm, 400)));
+setInterval(checkVersion, 30 * 60e3);
+checkVersion();
