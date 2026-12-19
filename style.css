@@ -182,7 +182,7 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 .sec-s{flex:1;color:var(--soft);font-size:14px;text-align:end;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:opacity 150ms var(--ease-out)}
 .sec[open] .sec-s{opacity:0}
 .chev{flex:none;width:9px;height:9px;margin:0 6px 4px;border-right:2px solid var(--soft);border-bottom:2px solid var(--soft);transform:rotate(45deg);transition:transform 200ms var(--ease-out)}
-.sec[open] .chev{transform:translateY(4px) rotate(225deg)}
+.sec[open]>summary .chev{transform:translateY(4px) rotate(225deg)}
 .sec::details-content{height:0;overflow:clip;transition:height 200ms var(--ease-out),content-visibility 200ms allow-discrete}
 .sec[open]::details-content{height:auto}
 .sec-b{padding:2px 0 20px}
@@ -199,3 +199,19 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 .totals b{color:var(--ink);font-weight:700}
 .totals span{display:inline-flex;align-items:center;gap:6px}
 .totals .dot{width:7px;height:7px;border-radius:50%;background:var(--c)}
+/* Episodes of a season */
+.sea{display:grid}
+.eps{margin:0 4px;padding:0 10px;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;interpolate-size:allow-keywords}
+.eps summary{list-style:none;display:flex;align-items:center;gap:6px;min-height:40px;font-size:13px;color:var(--soft);cursor:pointer}
+.eps summary::-webkit-details-marker{display:none}
+.eps summary b{color:var(--ink);font-variant-numeric:tabular-nums}
+.eps summary .chev{margin-inline-start:auto}
+.eps[open] summary .chev{transform:translateY(4px) rotate(225deg)}
+.eps::details-content{height:0;overflow:clip;transition:height 200ms var(--ease-out),content-visibility 200ms allow-discrete}
+.eps[open]::details-content{height:auto}
+.epgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:6px;max-height:232px;overflow-y:auto;padding:2px 0 4px;overscroll-behavior:contain}
+.ep{min-height:40px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--soft);font:600 14px var(--sans);font-variant-numeric:tabular-nums;cursor:pointer;transition:transform 120ms var(--ease-out)}
+.ep.on{background:var(--c);border-color:var(--c);color:#fff}
+.ep:active{transform:scale(.94)}
+.eps p{padding-bottom:10px}
+@media(prefers-reduced-motion:reduce){.eps::details-content{transition:none}.ep{transition:none}}

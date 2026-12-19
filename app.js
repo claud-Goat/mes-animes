@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219181533';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219182919';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -107,7 +107,35 @@ async function fetchMedia(ids) {
   }
   saveMedia();
 }
-const links = m => (m?.rel || []).filter(r => MAIN.has(r.f)).map(r => r.id);
+// Long series that go on under another name are their own anime: Naruto, Naruto Shippuden and Boruto,
+// Dragon Ball and Dragon Ball Z, Yu-Gi-Oh! and Yu-Gi-Oh! GX. A cut falls between a series of 100 episodes
+// or more and a released sequel whose name differs once years and season numbers are set aside;
+// « Gintama' », « Fairy Tail (2014) » or « Attack on Titan Season 2 » stay with the series they continue.
+const baseName = t => norm(t).replace(/\b(19|20)\d\d\b/g, ' ').replace(/\b(\d+(st|nd|rd|th) )?(final )?season( \d+)?\b|\b(part|cour) \d+\b/g, ' ')
+  .replace(/\s+(\d+|ii|iii|iv|v)$/, '').replace(/\s+/g, ' ').trim();
+const apart = (a, b) => !!(a && b && SERIES.has(a.format) && SERIES.has(b.format) && (a.episodes || 0) >= 100 && b.status !== 'NOT_YET_RELEASED'
+  && baseName(a.title) !== baseName(b.title) && baseName(a.romaji) !== baseName(b.romaji));
+const allLinks = m => (m?.rel || []).filter(r => MAIN.has(r.f)).map(r => r.id);
+const links = m => (m?.rel || []).filter(r => MAIN.has(r.f) && !(r.t === 'SEQUEL' ? apart(m, media[r.id]) : apart(media[r.id], m))).map(r => r.id);
+// A list saved before such a cut (or before a sequel came out) has its entries on one part only: each other
+// part gets « À regarder » so that it stays in the list as its own card.
+async function keepParts() {
+  const done = new Set();
+  for (const id of Object.keys(entries).map(Number)) {
+    if (done.has(id)) continue;
+    const comp = [], st = [id];
+    while (st.length) { const x = st.pop(); if (done.has(x) || !media[x]) continue; done.add(x); comp.push(x); st.push(...allLinks(media[x])); }
+    const seen = new Set();
+    for (const x of comp) {
+      if (seen.has(x)) continue;
+      const part = [], s2 = [x];
+      while (s2.length) { const y = s2.pop(); if (seen.has(y) || !media[y]) continue; seen.add(y); part.push(y); s2.push(...links(media[y])); }
+      if (part.some(p => entries[p])) continue;
+      const first = part.map(p => media[p]).filter(m => SERIES.has(m.format) && m.status !== 'NOT_YET_RELEASED').sort((a, b) => when(a.start) - when(b.start))[0];
+      if (first) await saveEntry(first.id, { status: 'PLANNING', progress: 0 });
+    }
+  }
+}
 // Fetch the seasons around these ones that are not known yet, or are old, until the chain is whole.
 async function expand(seeds, maxAge = 12 * 3600e3) {
   const done = new Set();
@@ -208,6 +236,23 @@ async function removeEntry(mid) {
   if (token && e?.id) { try { await gql('mutation($id:Int){DeleteMediaListEntry(id:$id){deleted}}', { id: e.id }); } catch (err) { entries[mid] = e; saveEntries(); toast(errText(err)); throw err; } }
 }
 function seenPatch(m) { return m.status === 'RELEASING' ? { status: 'CURRENT', progress: aired(m) } : { status: 'COMPLETED', progress: m.episodes || 0 }; }
+// Episodes of a season that are out (for a season on air, those aired so far), and how many of them are seen.
+const epsOut = m => m.status === 'NOT_YET_RELEASED' ? 0 : aired(m);
+const epsSeenOf = s => { const n = epsOut(s.m); return s.seen ? n : Math.min(n, s.e?.progress || 0); };
+const openEps = new Set();   // seasons whose episode grid is unfolded, kept open while the sheet redraws
+// Seen up to episode k of season mid: all of it is « vue », part of it « en cours », none « à regarder ».
+async function setProgress(root, mid, k) {
+  const g = buildGroups().find(x => x.root === root), m = media[mid]; if (!g || !m) return;
+  const before = g.cat, n = epsOut(m);
+  try {
+    if (k <= 0) await saveEntry(mid, { status: 'PLANNING', progress: 0 });
+    else if (k >= n && m.status !== 'RELEASING') await saveEntry(mid, seenPatch(m));
+    else await saveEntry(mid, { status: 'CURRENT', progress: k });
+  } catch { return; }
+  render(); drawDetail();
+  const after = buildGroups().find(x => x.root === root)?.cat;
+  if (after && after !== before) toast(`Rangé dans « ${CAT[after].l} »`);
+}
 async function toggleSeason(root, mid, on) {
   const g = buildGroups().find(x => x.root === root), m = media[mid]; if (!g || !m) return;
   const before = g.cat;
@@ -248,6 +293,7 @@ async function pull(quiet) {
       entries = ne; saveEntries(); saveMedia();
     }
     await expand(Object.keys(entries));
+    await keepParts();
     lastPull = now(); syncErr = '';
   } catch (e) {
     syncErr = errText(e); if (e.code === 'auth') logout(true);
@@ -328,6 +374,7 @@ function drawDetail() {
     : g.ann ? `${g.ann.label} ${g.ann.m.format === 'MOVIE' ? 'annoncé' : 'annoncée'}` + (fmtStart(g.ann.m.start) ? ` pour ${fmtStart(g.ann.m.start)}` : ', date pas encore connue')
     : g.probable ? "Pas encore annoncée, mais l'œuvre originale continue" : 'Aucune suite prévue';
   const desc = rootM?.desc || '';
+  const epTot = g.rel.reduce((t, x) => t + epsOut(x.m), 0), epSeen = g.rel.reduce((t, x) => t + epsSeenOf(x), 0);
   d.innerHTML = `<div class="dh ${g.banner || g.cover ? 'photo' : ''}" style="--c:#fff">${g.banner || g.cover ? `<img class="bg" src="${esc(g.banner || g.cover)}" alt="">` : ''}
     <h2 id="dTitle">${esc(g.title)}</h2><p>${esc([g.romaji !== g.title ? g.romaji : '', g.years].filter(Boolean).join('  /  '))}</p>${strip(g, true)}
     <button class="x" type="button" data-close aria-label="Fermer">×</button></div>
@@ -337,13 +384,18 @@ function drawDetail() {
     ${desc ? sec('sum', 'Résumé', desc.split(/[.!?](\s|$)/)[0], `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum">${esc(desc)}</p>
       <div class="sum-more"><a class="muted" href="https://translate.google.com/?sl=en&tl=fr&op=translate&text=${encodeURIComponent(desc.slice(0, 1400))}" target="_blank" rel="noopener">Traduire en français</a>
       <button class="more" type="button" id="dMore" aria-expanded="${sumOpen}" aria-controls="dSum" hidden>${sumOpen ? 'Réduire' : 'Lire la suite'}</button></div></div>`) : ''}
-    ${sec('seasons', 'Saisons', `${g.seenN} sur ${g.rel.length} vue${g.seenN > 1 ? 's' : ''}`, `
-      ${g.rel.length > 1 ? '<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn sm ghost" type="button" id="dAll">Tout cocher</button></div>' : ''}
+    ${sec('seasons', 'Saisons', `${g.seenN} sur ${g.rel.length} vue${g.seenN > 1 ? 's' : ''}${epTot ? `, ${epSeen} sur ${epTot} ép.` : ''}`, `
+      <div class="row" style="justify-content:space-between;margin-bottom:10px">${epTot ? `<span class="muted">${epTot} épisodes sortis au total, ${epSeen} vu${epSeen > 1 ? 's' : ''}</span>` : '<span></span>'}
+        ${g.rel.length > 1 ? '<button class="btn sm ghost" type="button" id="dAll">Tout cocher</button>' : ''}</div>
       <div class="seasons">${g.seasons.map(s => {
-        const sub = [s.m.title !== g.title ? s.m.title : '', s.m.year, s.m.episodes ? s.m.episodes + ' épisodes' : ''].filter(Boolean).join(', ');
+        const n = epsOut(s.m), p = epsSeenOf(s);
+        const sub = [s.m.title !== g.title ? s.m.title : '', s.m.year, s.m.episodes ? s.m.episodes + ' épisode' + (s.m.episodes > 1 ? 's' : '') : '', n > 1 && p && !s.seen ? `${p} vu${p > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
         const tag = s.st === 'ann' ? 'Annoncée' + (fmtStart(s.m.start) ? '<br>' + esc(fmtStart(s.m.start)) : '') : s.st === 'air' ? 'En diffusion' + (s.m.next ? `<br>ép. ${s.m.next.episode} le ${esc(fmtDate(s.m.next.airingAt))}` : '') : '';
-        return `<label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-mid="${s.m.id}" ${s.seen ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''} aria-label="${esc(s.label)} vue">
-        ${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="" loading="lazy">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc(sub)}</span></span><span class="st">${tag}</span></label>`;
+        return `<div class="sea"><label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-mid="${s.m.id}" ${s.seen ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''} aria-label="${esc(s.label)} vue">
+        ${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="" loading="lazy">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc(sub)}</span></span><span class="st">${tag}</span></label>
+        ${n > 1 ? `<details class="eps" data-eps="${s.m.id}" ${openEps.has(s.m.id) ? 'open' : ''}><summary>Épisodes vus : <b>${p} sur ${n}</b><span class="chev" aria-hidden="true"></span></summary>
+          <div class="epgrid" role="group" aria-label="Épisodes de ${esc(s.label)}">${Array.from({ length: n }, (_, k) => `<button type="button" class="ep ${k < p ? 'on' : ''}" data-ep="${k + 1}" data-emid="${s.m.id}" aria-pressed="${k < p}" aria-label="Épisode ${k + 1}">${k + 1}</button>`).join('')}</div>
+          <p class="muted" style="margin:6px 0 0;font-size:13px">Touche le dernier épisode que tu as vu : ceux d'avant se cochent aussi.</p></details>` : ''}</div>`;
       }).join('')}</div>`)}
     ${sec('info', 'Infos', nextTxt, `
       <dl class="info">
@@ -375,8 +427,14 @@ async function saveNote(mid, v) {
   const e = entries[mid]; if ((e?.notes || '') === v) return;
   try { await saveEntry(mid, e ? { notes: v } : { status: 'PLANNING', progress: 0, notes: v }); } catch { }
 }
+$('detail').addEventListener('click', e => {
+  const b = e.target.closest('[data-ep]'); if (!b) return;
+  const k = +b.dataset.ep, mid = +b.dataset.emid, p = epsSeenOf(buildGroups().find(x => x.root === openRoot)?.seasons.find(s => s.m.id === mid) || {});
+  setProgress(openRoot, mid, k === p ? k - 1 : k);   // the last seen one again: unticks it
+});
 $('detail').addEventListener('change', e => { const t = e.target; if (t.dataset.mid && t.type === 'checkbox') toggleSeason(openRoot, +t.dataset.mid, t.checked); });
 $('detail').addEventListener('toggle', e => {
+  const em = +e.target.dataset?.eps; if (em) { e.target.open ? openEps.add(em) : openEps.delete(em); return; }
   const k = e.target.dataset?.sec; if (!k) return;
   if (k === 'sum' && e.target.open) fitSum();
   secOpen[k] = e.target.open; LS.set('ma.sections', secOpen);
@@ -412,10 +470,13 @@ $('detail').addEventListener('close', () => { const n = $('dNotes'); if (n) { cl
 /* ---------- add one ---------- */
 let cands = [], candsSure = true, picked = null, reqN = 0;
 const wait = t => `<div class="wait"><span class="spin"></span>${esc(t)}</div>`;
-const CAND = 'id title{romaji english userPreferred} synonyms format status episodes seasonYear startDate{year month} coverImage{large color} studios(isMain:true){nodes{name}} relations{edges{relationType node{type format startDate{year month}}}} popularity';
+const CAND = 'id title{romaji english userPreferred} synonyms format status episodes seasonYear startDate{year month} coverImage{large color} studios(isMain:true){nodes{name}} relations{edges{relationType node{type format status episodes title{romaji english} startDate{year month}}}} popularity';
 const SERIES = new Set(['TV', 'TV_SHORT', 'ONA']), when = d => (d?.year || 9999) * 100 + (d?.month || 12);
 // A sequel: a series (not a film or special) came out before it and AniList calls that one its prequel.
-const isSequel = m => (m.relations?.edges || []).some(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && SERIES.has(e.node.format) && when(e.node.startDate) <= when(m.startDate));
+// A sequel is a later series following another one, unless it is an anime of its own (see apart):
+// Naruto Shippuden is not hidden behind Naruto, nor Boruto behind Shippuden.
+const shapeOf = x => ({ format: x.format, episodes: x.episodes, status: x.status, title: x.title?.english || x.title?.romaji, romaji: x.title?.romaji });
+const isSequel = m => (m.relations?.edges || []).some(e => e.relationType === 'PREQUEL' && e.node?.type === 'ANIME' && SERIES.has(e.node.format) && when(e.node.startDate) <= when(m.startDate) && !apart(shapeOf(e.node), shapeOf(m)));
 const toCand = m => ({ pop: m.popularity || 0, id: m.id, title: m.title.english || m.title.userPreferred || m.title.romaji, romaji: m.title.romaji, names: [m.title.english, m.title.romaji, ...(m.synonyms || [])].filter(Boolean), year: m.startDate?.year || m.seasonYear, format: m.format, status: m.status, cover: m.coverImage?.large || '', studio: m.studios?.nodes?.[0]?.name || '', sequel: isSequel(m) });
 async function search(q) {
   const d = await gql(`query($s:String){Page(perPage:12){media(search:$s,type:ANIME,isAdult:false,sort:SEARCH_MATCH){${CAND}}}}`, { s: q });
@@ -700,7 +761,7 @@ $('recBtn').addEventListener('click', async () => {
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
   try {
     const ids = base.map(g => (g.rel.at(-1) || g.seasons[0]).m.id);
-    const d = await gql('query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{id title{romaji english userPreferred} format seasonYear startDate{year month} coverImage{large color} isAdult genres externalLinks{site} relations{edges{relationType node{type format startDate{year month}}}}}}}}}}', { ids });
+    const d = await gql('query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{id title{romaji english userPreferred} format seasonYear startDate{year month} coverImage{large color} isAdult genres externalLinks{site} relations{edges{relationType node{type format status episodes title{romaji english} startDate{year month}}}}}}}}}}', { ids });
     const score = new Map();
     for (const m of d.Page.media) {
       const from = base.find(g => g.seasons.some(s => s.m.id === m.id))?.title || '';
@@ -821,7 +882,7 @@ const phone = matchMedia('(max-width: 600px)');
 function swipeable(d) {
   let y0 = 0, t0 = 0, dy = 0, armed = false, drag = false;
   d.addEventListener('touchstart', e => {
-    armed = phone.matches && e.touches.length === 1 && d.scrollTop <= 0 && !d.classList.contains('closing') && !e.target.closest('textarea, input, select');
+    armed = phone.matches && e.touches.length === 1 && d.scrollTop <= 0 && !d.classList.contains('closing') && !e.target.closest('textarea, input, select, .epgrid');
     y0 = e.touches[0].clientY; dy = 0; drag = false;
   }, { passive: true });
   d.addEventListener('touchmove', e => {
