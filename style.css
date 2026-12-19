@@ -223,3 +223,21 @@ code{background:var(--paper);border:1px solid var(--line);border-radius:6px;padd
 .chip:active{transform:scale(.96)}
 @media(prefers-reduced-motion:reduce){.chip{transition:none}}
 #genre{max-width:100%}
+/* « Découvrir » page */
+.tab.disc{margin-inline-start:8px;border-inline-start:1px solid rgba(255,255,255,.18);padding-inline-start:18px}
+.tab.disc[aria-pressed=true]{border-bottom-color:var(--shu)}
+body.discover main{display:none}
+body:not(.discover) .recs{display:none}
+body.discover .recs{margin-top:0;border-top:0;background:transparent;padding-top:28px}
+/* Phone: Ma liste / Découvrir at the bottom, always in reach of the thumb */
+.bottomnav{display:none}
+@media(max-width:600px){
+  .tab.disc{display:none}
+  body.discover .tabs{display:none}
+  .bottomnav{display:grid;grid-template-columns:1fr 1fr;position:fixed;inset-inline:0;bottom:0;z-index:20;background:#1f2a44;border-top:1px solid rgba(255,255,255,.12);padding-bottom:var(--safe-b)}
+  .bottomnav button{min-height:56px;border:0;background:none;color:#c9cddc;font:700 15px var(--sans);position:relative}
+  .bottomnav button[aria-pressed=true]{color:#fff}
+  .bottomnav button[aria-pressed=true]::before{content:"";position:absolute;top:0;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--shu)}
+  body{padding-bottom:calc(56px + var(--safe-b))}
+  #toast{bottom:calc(76px + var(--safe-b))}
+}

@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219184018';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261219192158';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -30,7 +30,7 @@ const FIELDS = 'id title{romaji english userPreferred} format status episodes se
 let token = LS.get('ma.token', null), viewer = LS.get('ma.viewer', null), clientId = CLIENT_ID_DEFAULT || LS.get('ma.client', '');
 let media = LS.get('ma.media', {});          // id -> fiche AniList (allégée)
 let entries = LS.get('ma.entries', {});      // mediaId -> {id, status, progress, notes, updatedAt}
-let filter = 'all', openRoot = null, syncing = false, lastPull = 0, syncErr = '';
+let filter = 'all', listFilter = 'all', openRoot = null, syncing = false, lastPull = 0, syncErr = '';
 const saveMedia = () => LS.set('ma.media', media), saveEntries = () => LS.set('ma.entries', entries);
 
 /* ---------- AniList ---------- */
@@ -343,7 +343,11 @@ function render() {
   const seenN = cnt.done + cnt.waiting, pl = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   $('totals').innerHTML = all.length ? `<b>${pl(all.length, 'animé', 'animés')}</b><span><i class="dot" style="--c:var(--c-done)"></i>${pl(seenN, 'vu', 'vus')}</span><span><i class="dot" style="--c:var(--c-watching)"></i>${cnt.watching} en cours</span><span><i class="dot" style="--c:var(--c-todo)"></i>${pl(cnt.todo, 'pas vu', 'pas vus')}</span>` : '';
   $('tabs').innerHTML = `<button class="tab" type="button" data-f="all" aria-pressed="${filter === 'all'}">Tout<sup>${all.length}</sup></button>` +
-    CATS.map(c => `<button class="tab" type="button" data-f="${c.k}" aria-pressed="${filter === c.k}" style="--c:var(--c-${c.k})"><span class="sw"></span>${c.l}<sup>${cnt[c.k]}</sup></button>`).join('');
+    CATS.map(c => `<button class="tab" type="button" data-f="${c.k}" aria-pressed="${filter === c.k}" style="--c:var(--c-${c.k})"><span class="sw"></span>${c.l}<sup>${cnt[c.k]}</sup></button>`).join('') +
+    `<button class="tab disc" type="button" data-f="discover" aria-pressed="${filter === 'discover'}">Découvrir</button>`;
+  // « Découvrir » is a page of its own: the suggestions, without the list.
+  document.body.classList.toggle('discover', filter === 'discover');
+  $('navList').setAttribute('aria-pressed', filter !== 'discover'); $('navDisc').setAttribute('aria-pressed', filter === 'discover');
   if (!all.length) {
     $('board').innerHTML = syncing && token ? '<div class="empty"><div class="wait" style="justify-content:center"><span class="spin"></span> Chargement de ta liste…</div></div>'
       : `<div class="empty"><div class="strip"><span class="seg seen"></span><span class="seg seen"></span><span class="seg air"></span><span class="seg ann"></span></div>
@@ -967,6 +971,7 @@ CapApp?.addListener?.('backButton', () => {
   const d = SHEETS().find(x => x.open);
   if (depth > 0) history.back();
   else if (d) shut(d);
+  else if (filter === 'discover') { filter = listFilter; render(); scrollTo({ top: 0 }); }   // back from Découvrir: the list
   else (CapApp.minimizeApp || CapApp.exitApp).call(CapApp);
 });
 
@@ -975,7 +980,13 @@ let toastT;
 function toast(msg) { $('toastMsg').textContent = msg; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 3800); }
 document.addEventListener('click', e => {
   const c = e.target.closest('.card'); if (c) { openDetail(c.dataset.root); return; }
-  const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; render(); return; }
+  const f = e.target.closest('[data-f]');
+  if (f) {
+    const was = filter; filter = f.dataset.f === 'list' ? listFilter : f.dataset.f; if (filter !== 'discover') listFilter = filter; render();
+    if (filter === 'discover' && was !== 'discover') { scrollTo({ top: 0 }); if (!$('recOut').innerHTML.trim()) $('recBtn').click(); }
+    else if (was === 'discover' && filter !== 'discover') scrollTo({ top: 0 });
+    return;
+  }
   const ad = e.target.closest('[data-add]'); if (ad) { openAdd(ad.dataset.add); return; }
   if (e.target.closest('[data-account]')) { drawAccount(); openSheet($('account')); }
 });
