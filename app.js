@@ -33,13 +33,32 @@ let filter = 'all', openRoot = null, syncing = false, lastPull = 0, syncErr = ''
 const saveMedia = () => LS.set('ma.media', media), saveEntries = () => LS.set('ma.entries', entries);
 
 /* ---------- AniList ---------- */
+// AniList takes about 30 requests a minute. Keep under that, and when it still asks for a pause
+// (its refusal comes without CORS headers, so the browser only sees a failed fetch), wait and retry.
+const sent = [];
+let onWait = null;          // called with the seconds left while waiting, then with 0
+async function pace() {
+  for (;;) {
+    while (sent.length && now() - sent[0] > 60e3) sent.shift();
+    if (sent.length < 25) { sent.push(now()); return; }
+    await pause(Math.ceil((60e3 - (now() - sent[0])) / 1000) + 1);
+  }
+}
+async function pause(s) {
+  for (let left = s; left > 0; left--) { onWait?.(left); await sleep(1000); }
+  onWait?.(0);
+}
 async function gql(query, variables = {}) {
-  for (let t = 0; t < 4; t++) {
+  for (let t = 0; t < 5; t++) {
+    await pace();
     let r;
     try {
       r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify({ query, variables }) });
-    } catch { throw { code: 'net' }; }
-    if (r.status === 429) { await sleep(Math.min(+(r.headers.get('Retry-After') || 10), 60) * 1000); continue; }
+    } catch {
+      if (navigator.onLine === false || t === 4) throw { code: navigator.onLine === false ? 'net' : 'rate' };
+      await pause(30); continue;
+    }
+    if (r.status === 429) { await pause(Math.min(+(r.headers.get('Retry-After') || 30), 65)); continue; }
     const j = await r.json().catch(() => null);
     const errs = j?.errors || [];
     if (r.status === 401 || errs.some(e => e.status === 401 || /invalid token|unauthorized/i.test(e.message || ''))) throw { code: 'auth' };
@@ -433,6 +452,7 @@ $('manyGo').addEventListener('click', async () => {
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i], row = $('mi' + i);
     $('manyInfo').innerHTML = `<span class="spin"></span> ${i + 1} sur ${rows.length}`;
+    onWait = sec => { $('manyInfo').innerHTML = sec ? `<span class="spin"></span> ${i + 1} sur ${rows.length} : AniList demande une pause, reprise dans ${sec} s` : `<span class="spin"></span> ${i + 1} sur ${rows.length}`; };
     try {
       const res = await search(r.title);
       if (!res.length) { row.innerHTML = `${esc(r.title)} <span class="warn">introuvable</span>`; continue; }
@@ -444,6 +464,7 @@ $('manyGo').addEventListener('click', async () => {
       render();
     } catch (err) { row.innerHTML = `${esc(r.title)} <span class="warn">${esc(errText(err))}</span>`; if (err.code === 'net' || err.code === 'auth') break; }
   }
+  onWait = null;
   $('manyInfo').textContent = `Terminé : ${ok} sur ${rows.length} ajouté${ok > 1 ? 's' : ''}.`;
   if (ok === rows.length) $('manyText').value = '';
   importing = false; $('manyGo').disabled = false;
