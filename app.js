@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261220085700';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261220090257';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -229,7 +229,94 @@ function strip(g, big) {
   if (g.probable) segs.push('<span class="seg maybe"></span>');
   return `<div class="strip ${big ? 'big' : ''}" aria-hidden="true">${segs.join('')}</div>`;
 }
-const onCR = g => g.seasons.some(s => s.m.links.some(l => /crunchyroll/i.test(l.site)));
+/* ---------- Belgium: where each anime really is, from JustWatch ---------- */
+// AniList lists the platforms of the whole world. JustWatch knows the catalogue of each country:
+// the app asks it for Belgium, which gives the platforms, the direct link, and a summary in French.
+// Web pages may not read JustWatch's answers: the phone app asks through Android, the PC app is allowed,
+// the test server on this PC passes it on. In a plain browser, the app keeps AniList's information.
+const JW = 'https://apis.justwatch.com/graphql', BE_DAYS = 14;
+const be = LS.get('ma.be', {});   // AniList id -> { t: when, m: found on JustWatch, fr: summary in French, o: [{ k, n, u }] platforms in Belgium }
+let jwDead = false;
+async function jwPost(body) {
+  const H = window.Capacitor?.isNativePlatform?.() && window.Capacitor.Plugins?.CapacitorHttp;
+  if (H) {
+    const r = await H.request({ url: JW, method: 'POST', headers: { 'Content-Type': 'application/json' }, data: body });
+    if (r.status !== 200) throw new Error('jw ' + r.status);
+    return typeof r.data === 'string' ? JSON.parse(r.data) : r.data;
+  }
+  const r = await fetch(/^(127\.0\.0\.1|localhost)$/.test(location.hostname) ? '/jw' : JW, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('jw ' + r.status);
+  return r.json();
+}
+// The right title among JustWatch's results: same kind (series or film), same name, the same year give or take one.
+function jwMatch(edges, x) {
+  const bare = t => String(t || '').replace(/\(\d{4}\)|\(TV\)/gi, '');
+  const names = new Set([x.title, x.alt, x.title.split(':')[0], x.alt?.split(':')[0], bare(x.title), bare(x.alt)].map(s => norm(s || '')).filter(n => n.length > 1));
+  return edges.map(e => e.node).find(n => (n.objectType === 'MOVIE') === !!x.movie && (!x.year || !n.content?.originalReleaseYear || Math.abs(n.content.originalReleaseYear - x.year) <= 1)
+    && [n.content?.title, n.content?.originalTitle, n.content?.title?.split(':')[0]].map(s => norm(s || '')).some(t => names.has(t)));
+}
+const FIELDS_JW = 'edges{node{objectType content(country:BE,language:"fr"){title originalTitle originalReleaseYear shortDescription} offers(country:BE,platform:WEB){monetizationType package{clearName technicalName} standardWebURL}}}';
+// Ask for the anime not checked these last two weeks, 15 at a time. Returns how many it checked.
+async function beLook(items) {
+  if (jwDead) return 0;
+  const fresh = Date.now() - BE_DAYS * 864e5, seen = new Set();
+  const need = items.filter(x => x && x.id && x.title && !(be[x.id]?.t > fresh) && !seen.has(x.id) && seen.add(x.id));
+  const parts = []; for (let i = 0; i < need.length; i += 15) parts.push(need.slice(i, i + 15));
+  try {
+    for (let i = 0; i < parts.length; i += 3) await Promise.all(parts.slice(i, i + 3).map(async part => {
+      const q = `query(${part.map((_, j) => `$q${j}:String!`).join(',')}){${part.map((_, j) => `a${j}:popularTitles(country:BE,first:4,filter:{searchQuery:$q${j}}){${FIELDS_JW}}`).join(' ')}}`;
+      const d = await jwPost({ query: q, variables: Object.fromEntries(part.map((x, j) => [`q${j}`, x.title])) });
+      part.forEach((x, j) => {
+        const n = jwMatch(d.data?.[`a${j}`]?.edges || [], x), o = [];
+        for (const f of n?.offers || []) {
+          const k = f.package?.technicalName || '';
+          if (!['FLATRATE', 'FREE', 'ADS'].includes(f.monetizationType) || (/^amazon/.test(k) && k !== 'amazonprimevideo') || o.some(y => y.k === k)) continue;
+          o.push({ k, n: f.package.clearName, u: f.standardWebURL });
+        }
+        be[x.id] = { t: Date.now(), m: !!n, fr: n?.content?.shortDescription || '', o };
+      });
+    }));
+  } catch (err) { if (/Failed to fetch|NetworkError|Load failed/i.test(err?.message || '')) jwDead = true; }
+  finally {
+    const keys = Object.keys(be); if (keys.length > 600) keys.sort((a, b) => be[a].t - be[b].t).slice(0, keys.length - 600).forEach(k => delete be[k]);
+    LS.set('ma.be', be);
+  }
+  return need.length;
+}
+const beOf = id => (be[id]?.m ? be[id] : null);
+const beCR = id => { const b = beOf(id); return b ? b.o.some(x => x.k === 'crunchyroll') : null; };   // null : not known
+const beItem = g => ({ id: g.root, title: g.title, alt: g.romaji, year: media[g.root]?.year, movie: media[g.root]?.format === 'MOVIE' });
+const recItem = r => ({ id: r.id, title: r.title.english || r.title.userPreferred || r.title.romaji, alt: r.title.romaji, year: r.startDate?.year, movie: r.format === 'MOVIE' });
+// After each drawing of the list: the anime of the list not checked yet; drawn again when something changed.
+let beBusy = false;
+async function fillBe() {
+  if (beBusy || jwDead) return;
+  beBusy = true; let n = 0;
+  try { n = await beLook(buildGroups().map(beItem)); } finally { beBusy = false; }
+  if (n) render();
+}
+/* ---------- translation into French, inside the app ---------- */
+// The summary from JustWatch is already in French. For the others, MyMemory translates in a few seconds
+// (free, a limited amount each day). A translation is kept on this device.
+const trDone = LS.get('ma.tr', {});
+async function toFrench(key, text) {
+  if (trDone[key]) return trDone[key];
+  const parts = []; let cur = '';
+  for (const s of text.match(/[^.!?]+[.!?]*\s*/g) || [text]) { if (cur && (cur + s).length > 450) { parts.push(cur); cur = ''; } cur += s; }
+  if (cur) parts.push(cur);
+  const out = [];
+  for (const p of parts) {
+    const r = await fetch('https://api.mymemory.translated.net/get?langpair=en%7Cfr&q=' + encodeURIComponent(p.trim().slice(0, 480)));
+    const j = await r.json();
+    if (j.responseStatus !== 200 || j.quotaFinished) throw new Error('quota');
+    out.push(plainText(j.responseData.translatedText));
+  }
+  const keys = Object.keys(trDone); if (keys.length > 150) delete trDone[keys[0]];
+  trDone[key] = out.join(' '); LS.set('ma.tr', trDone);
+  return trDone[key];
+}
+// On Crunchyroll: in Belgium when JustWatch knows the anime, else from AniList's links.
+const onCR = g => beCR(g.root) ?? g.seasons.some(s => s.m.links.some(l => /crunchyroll/i.test(l.site)));
 
 /* ---------- writes ---------- */
 async function saveEntry(mid, patch) {
@@ -383,9 +470,15 @@ async function fillLangs() {
   finally { dubBusy = false; }
   if (n && $('dubF').value) render();
 }
+// The platforms under the poster: those of Belgium when JustWatch knows the anime, else Crunchyroll from AniList.
+function platTags(g) {
+  const b = beOf(g.root);
+  if (!b) return onCR(g) ? '<span class="tag cr">Crunchyroll</span>' : '';
+  return b.o.slice().sort((x, y) => (y.k === 'crunchyroll') - (x.k === 'crunchyroll')).slice(0, 3).map(x => `<span class="tag${x.k === 'crunchyroll' ? ' cr' : ''}">${esc(x.n)}</span>`).join('');
+}
 function card(g) {
   return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g)}
-    <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${onCR(g) ? '<span class="tag cr">Crunchyroll</span>' : ''}</div>${langBox(g.seasons.map(x => x.m.id), onCR(g))}</div></button>`;
+    <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${platTags(g)}</div>${langBox(g.seasons.map(x => x.m.id), onCR(g))}</div></button>`;
 }
 const catShut = new Set(LS.get('ma.catShut', []));
 document.addEventListener('toggle', e => {
@@ -428,7 +521,7 @@ function render() {
       return `<section class="cat" style="--c:var(--c-${c.k})"><div class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><small>${c.d}</small></div>${body}</section>`;
     }).join('') || '<p class="empty muted">Aucun animé ne correspond à ta recherche.</p>';
   }
-  setSync(); fillLangs();
+  setSync(); fillLangs(); fillBe();
 }
 
 /* ---------- detail ---------- */
@@ -436,7 +529,11 @@ function render() {
 const secOpen = { sum: true, seasons: true, info: false, where: true, notes: false, ...LS.get('ma.sections', {}) };
 let sumOpen = false;
 const sec = (key, title, sub, body) => `<details class="sec" data-sec="${key}" ${secOpen[key] ? 'open' : ''}><summary><span class="sec-t">${title}</span><span class="sec-s">${esc(sub)}</span><span class="chev" aria-hidden="true"></span></summary><div class="sec-b">${body}</div></details>`;
-function openDetail(root) { if (+root !== openRoot) sumOpen = false; openRoot = +root; drawDetail(); openSheet($('detail')); fitSum(); }
+function openDetail(root) {
+  if (+root !== openRoot) sumOpen = false; openRoot = +root; drawDetail(); openSheet($('detail')); fitSum();
+  const g = buildGroups().find(x => x.root === +root);
+  if (g && !beOf(g.root)) beLook([beItem(g)]).then(n => { if (n && beOf(g.root) && openRoot === +root && $('detail').open) { const d = $('detail'), y = d.scrollTop; drawDetail(); d.scrollTop = y; fitSum(); render(); } });
+}
 function drawDetail() {
   const g = buildGroups().find(x => x.root === openRoot), d = $('detail');
   if (!g) { shut(d); return; }
@@ -453,7 +550,7 @@ function drawDetail() {
   const nextTxt = g.air ? `${g.air.label} en diffusion` + (g.air.m.next ? `, épisode ${g.air.m.next.episode} le ${fmtDate(g.air.m.next.airingAt)}` : '')
     : g.ann ? `${g.ann.label} ${g.ann.m.format === 'MOVIE' ? 'annoncé' : 'annoncée'}` + (fmtStart(g.ann.m.start) ? ` pour ${fmtStart(g.ann.m.start)}` : ', date pas encore connue')
     : g.probable ? "Pas encore annoncée, mais l'œuvre originale continue" : 'Aucune suite prévue';
-  const desc = rootM?.desc || '';
+  const bg = beOf(g.root), frDesc = bg?.fr || trDone['m' + g.root] || '', desc = frDesc || rootM?.desc || '';
   const epTot = g.rel.reduce((t, x) => t + epsOut(x.m), 0), epSeen = g.rel.reduce((t, x) => t + epsSeenOf(x), 0);
   d.innerHTML = `<div class="dh ${g.banner || g.cover ? 'photo' : ''}" style="--c:#fff">${g.banner || g.cover ? `<img class="bg" src="${esc(g.banner || g.cover)}" alt="">` : ''}
     <h2 id="dTitle">${esc(g.title)}</h2><p>${esc([g.romaji !== g.title ? g.romaji : '', g.years].filter(Boolean).join('  /  '))}</p>${strip(g, true)}
@@ -461,8 +558,8 @@ function drawDetail() {
   <div class="db" style="--c:var(--c-${g.cat})">
     <div class="row"><span class="pill">${CAT[g.cat].l}</span><span class="muted">${esc(badge(g))}</span></div>
     <div class="secs">
-    ${desc ? sec('sum', 'Résumé', desc.split(/[.!?](\s|$)/)[0], `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum">${esc(desc)}</p>
-      <div class="sum-more"><a class="muted" href="https://translate.google.com/?sl=en&tl=fr&op=translate&text=${encodeURIComponent(desc.slice(0, 1400))}" target="_blank" rel="noopener">Traduire en français</a>
+    ${desc ? sec('sum', 'Résumé', desc.split(/[.!?](\s|$)/)[0], `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum" lang="${frDesc ? 'fr' : 'en'}">${esc(desc)}</p>
+      <div class="sum-more">${frDesc ? '<span></span>' : '<button class="more" type="button" id="dTr">Traduire en français</button>'}
       <button class="more" type="button" id="dMore" aria-expanded="${sumOpen}" aria-controls="dSum" hidden>${sumOpen ? 'Réduire' : 'Lire la suite'}</button></div></div>`) : ''}
     ${sec('seasons', 'Saisons', `${g.seenN} sur ${g.rel.length} vue${g.seenN > 1 ? 's' : ''}${epTot ? `, ${epSeen} sur ${epTot} ép.` : ''}`, `
       <div class="row" style="justify-content:space-between;margin-bottom:10px">${epTot ? `<span class="muted">${epTot} épisodes sortis au total, ${epSeen} vu${epSeen > 1 ? 's' : ''}</span>` : '<span></span>'}
@@ -484,7 +581,11 @@ function drawDetail() {
         <dt>Catégorie</dt><dd>${esc(g.genres.join(', ') || 'Inconnue')}</dd>
       </dl>
       <p class="legend">La frise sous l'affiche : barre pleine, saison vue ; à moitié pleine, saison en cours de diffusion pas encore cochée ; vide, sortie mais pas vue ; en tirets, annoncée ; en pointillés, suite probable mais pas encore annoncée.</p>`)}
-    ${sec('where', 'Où regarder', where.some(w => !w.search) ? where.filter(w => !w.search).map(w => w.site).join(', ') : 'Chercher sur Crunchyroll', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${w.search ? 'Pas trouvé dans les infos d’AniList : chercher sur Crunchyroll' : esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
+    ${bg ? sec('where', 'Où regarder', bg.o.length ? bg.o.map(x => x.n).join(', ') : 'Pas en streaming en Belgique', bg.o.length
+      ? `<div class="where">${bg.o.map(x => `<a class="${x.k === 'crunchyroll' ? 'cr' : ''}" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n)}<span>Disponible en Belgique</span></a>`).join('')}</div>
+      <p class="muted" style="margin:8px 0 0">D'après JustWatch, pour la Belgique. La VF et les sous-titres dépendent de la plateforme : vérifie sur la page de l'animé.</p>`
+      : `<p class="muted" style="margin:0">D'après JustWatch, cet animé n'est sur aucune plateforme de streaming en Belgique pour l'instant.</p><div class="where" style="margin-top:8px"><a class="cr" href="https://www.crunchyroll.com/search?q=${encodeURIComponent(g.title)}" target="_blank" rel="noopener">Crunchyroll<span>Chercher quand même</span></a></div>`)
+    : sec('where', 'Où regarder', where.some(w => !w.search) ? where.filter(w => !w.search).map(w => w.site).join(', ') : 'Chercher sur Crunchyroll', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${w.search ? 'Pas trouvé dans les infos d’AniList : chercher sur Crunchyroll' : esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
       <p class="muted" style="margin:8px 0 0">La VF et les sous-titres dépendent de la plateforme et de ton pays : vérifie sur la page de l'animé.</p>` : '<p class="muted" style="margin:0">Aucune plateforme de streaming connue pour cet animé.</p>')}
     ${sec('notes', 'Mes notes', (entries[noteMid]?.notes || '').split('\n')[0] || 'Aucune note', `<textarea id="dNotes" data-mid="${noteMid}" aria-label="Mes notes" placeholder="Où j'en suis, mon avis…"></textarea>`)}
     </div>
@@ -522,6 +623,14 @@ $('detail').addEventListener('toggle', e => {
 }, true);
 $('detail').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
+  if (t.id === 'dTr') {
+    // Translate the summary here, without leaving the app.
+    const root = openRoot, m = media[root]; if (!m?.desc) return;
+    t.disabled = true; t.textContent = 'Traduction…';
+    try { await toFrench('m' + root, m.desc); if (openRoot === root) { const d = $('detail'), y = d.scrollTop; drawDetail(); d.scrollTop = y; fitSum(); } }
+    catch { t.disabled = false; t.textContent = 'Traduction impossible pour l\'instant, réessayer'; }
+    return;
+  }
   if (t.id === 'dMore') {
     // Unfold or fold the summary, its height eased from what it was to what it becomes.
     const p = $('dSum'), h0 = p.getBoundingClientRect().height;
@@ -869,12 +978,14 @@ $('recGenres').addEventListener('click', e => {
 // A card: the poster, the start of the summary (touch it to read more), and the button to add it.
 const recCard = r => {
   const g = { title: r.title.english || r.title.userPreferred || r.title.romaji, cover: r.coverImage?.large || '', color: r.coverImage?.color || '', years: r.startDate?.year || '' };
-  const syn = plainText(r.description).replace(/\s+/g, ' ');
-  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="en" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${langBox([r.id], true)}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
+  const fr = beOf(r.id)?.fr || trDone['m' + r.id] || '', syn = fr || plainText(r.description).replace(/\s+/g, ' ');
+  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="${fr ? 'fr' : 'en'}" data-id="${r.id}" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${langBox([r.id], true)}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
 };
 let recDub = '';   // '' : every dub; 'f' : dubbed in French; 'e' : dubbed in English
 const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
-const keepRec = (r, mine) => baseRec(r, mine) && (!recDub || !!dubs[r.id]?.[recDub]);
+const keepRec = (r, mine) => baseRec(r, mine) && beCR(r.id) !== false && (!recDub || !!dubs[r.id]?.[recDub]);
+// Before showing the proposals: check them in Belgium (on Crunchyroll there, and their summary in French).
+const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est sur Crunchyroll en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
 const dubFirst = async (lists, mine) => { if (!recDub) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
 $('recDub').addEventListener('change', e => { recDub = e.target.value; $('recBtn').click(); });
@@ -903,6 +1014,7 @@ $('recBtn').addEventListener('click', async () => {
       // A genre: its most popular anime on Crunchyroll, those closest to your taste first.
       const en = Object.keys(GENRES).find(k => GENRES[k] === recGenre);
       const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC_D}}}}`, { g: en });
+      await beFirst([d.Page.media], mine);
       await dubFirst([d.Page.media], mine);
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
@@ -927,6 +1039,7 @@ $('recBtn').addEventListener('click', async () => {
       gql(`query{${shelvesQ.join(' ')}}`),
       ids.length ? gql(`query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:15){nodes{rating mediaRecommendation{${REC_D}}}}}}}`, { ids }) : null,
     ]);
+    await beFirst([...Object.values(d).map(p => p?.media || []), ...(r?.Page.media || []).map(m => (m.recommendations?.nodes || []).map(n => n.mediaRecommendation))], mine);
     await dubFirst([...Object.values(d).map(p => p?.media || []), ...(r?.Page.media || []).map(m => (m.recommendations?.nodes || []).map(n => n.mediaRecommendation))], mine);
     // Each anime is shown once, on the first shelf that takes it; a shelf with fewer than 4 left is left out.
     const used = new Set(mine), take = (list, n = 15) => { const out = list.filter(x => x && !used.has(x.id) && keepRec(x, mine)).slice(0, n); if (out.length < 4) return []; out.forEach(x => used.add(x.id)); return out; };
@@ -971,7 +1084,16 @@ $('recBtn').addEventListener('click', async () => {
   finally { $('recBtn').disabled = false; }
 });
 $('recOut').addEventListener('click', async e => {
-  const syn = e.target.closest('.syn'); if (syn) { syn.classList.toggle('open'); return; }
+  const syn = e.target.closest('.syn');
+  if (syn) {
+    syn.classList.toggle('open');
+    if (syn.lang === 'en' && syn.classList.contains('open') && !syn.dataset.busy) {
+      syn.dataset.busy = '1'; const en = syn.textContent; syn.textContent = 'Traduction…';
+      try { syn.textContent = await toFrench('m' + syn.dataset.id, en); syn.lang = 'fr'; } catch { syn.textContent = en; }
+      delete syn.dataset.busy;
+    }
+    return;
+  }
   const t = e.target.closest('[data-rec]'); if (!t) return;
   t.disabled = true; t.innerHTML = '<span class="spin"></span>';
   try { await expand([+t.dataset.rec], 0); const ids = chainOf(+t.dataset.rec).map(m => m.id); await addFranchise(ids, []); t.textContent = 'Ajouté'; render(); }
