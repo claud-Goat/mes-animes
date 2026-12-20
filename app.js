@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261220090813';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261220114244';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -321,13 +321,28 @@ const onCR = g => beCR(g.root) ?? g.seasons.some(s => s.m.links.some(l => /crunc
 const platsOf = g => beOf(g.root) ? beOf(g.root).o.map(x => x.n) : [...new Set(g.seasons.flatMap(s => s.m.links.map(l => l.site)))];
 const onBE = g => platsOf(g).length > 0;
 
+/* ---------- my note, out of 20 ---------- */
+// AniList keeps a score from 0 to 100 (shown in the format of the account: out of 10, 100, 5 stars…).
+// The note out of 20 typed here is kept as typed, while AniList's score still agrees with it.
+const noteOfEntry = e => !e || !e.score ? 0 : e.n20 && Math.abs(e.n20 * 5 - e.score) <= 10 ? e.n20 : Math.max(1, Math.round(e.score / 5));
+// A series: the average of the notes of its seasons (one note is given to all of them here).
+const noteOf = g => { const ns = g.seasons.map(s => noteOfEntry(s.e)).filter(Boolean); return ns.length ? Math.round(ns.reduce((a, b) => a + b, 0) / ns.length) : 0; };
+async function setNote(root, n) {
+  const g = buildGroups().find(x => x.root === root); if (!g) return;
+  for (const s of g.seasons.filter(x => x.e)) await saveEntry(s.m.id, n ? { score: n * 5, n20: n } : { score: 0, n20: 0 });
+}
+// How much an anime counts in your taste: more when you loved it, little when you did not like it.
+// Never nothing: an anime you did not like still says a bit about what you watch.
+const noteW = n => !n ? 1 : n >= 16 ? 1.6 : n >= 13 ? 1.2 : n >= 10 ? 0.8 : 0.35;
+
 /* ---------- writes ---------- */
 async function saveEntry(mid, patch) {
   const prev = entries[mid], next = { ...(prev || {}), ...patch, updatedAt: Math.floor(now() / 1000) };
   entries[mid] = next; saveEntries();
   if (!token) return;
   try {
-    const d = await gql('mutation($m:Int,$s:MediaListStatus,$p:Int,$n:String){SaveMediaListEntry(mediaId:$m,status:$s,progress:$p,notes:$n){id status progress notes updatedAt}}', { m: +mid, s: next.status, p: next.progress || 0, n: next.notes || '' });
+    const sc = next.score != null;
+    const d = await gql(`mutation($m:Int,$s:MediaListStatus,$p:Int,$n:String${sc ? ',$r:Int' : ''}){SaveMediaListEntry(mediaId:$m,status:$s,progress:$p,notes:$n${sc ? ',scoreRaw:$r' : ''}){id status progress notes updatedAt}}`, { m: +mid, s: next.status, p: next.progress || 0, n: next.notes || '', ...(sc ? { r: next.score } : {}) });
     entries[mid] = { ...next, ...d.SaveMediaListEntry }; saveEntries();
   } catch (e) {
     if (prev) entries[mid] = prev; else delete entries[mid];
@@ -388,10 +403,11 @@ async function pull(quiet) {
   try {
     if (token) {
       if (!viewer) { const v = await gql('{Viewer{id name}}'); viewer = v.Viewer; LS.set('ma.viewer', viewer); }
-      const d = await gql(`query($u:Int){MediaListCollection(userId:$u,type:ANIME){lists{isCustomList entries{id mediaId status progress notes updatedAt media{${FIELDS}}}}}}`, { u: viewer.id });
+      const d = await gql(`query($u:Int){MediaListCollection(userId:$u,type:ANIME){lists{isCustomList entries{id mediaId status progress notes updatedAt score(format:POINT_100) media{${FIELDS}}}}}}`, { u: viewer.id });
       const ne = {};
       for (const l of d.MediaListCollection.lists || []) if (!l.isCustomList) for (const e of l.entries) {
-        ne[e.mediaId] = { id: e.id, status: e.status, progress: e.progress, notes: e.notes || '', updatedAt: e.updatedAt };
+        const old = entries[e.mediaId], score = e.score || 0;
+        ne[e.mediaId] = { id: e.id, status: e.status, progress: e.progress, notes: e.notes || '', updatedAt: e.updatedAt, score, ...(old?.n20 && Math.abs(old.n20 * 5 - score) <= 10 ? { n20: old.n20 } : {}) };
         media[e.mediaId] = slim(e.media);
       }
       entries = ne; saveEntries(); saveMedia();
@@ -423,11 +439,12 @@ function visible() {
   const gf = $('genre').value; if (gf) gs = gs.filter(g => g.allGenres.includes(gf));
   const df = $('dubF').value; if (df) gs = gs.filter(g => g.seasons.some(x => dubs[x.m.id]?.[df]));
   const sf = $('subF').value; if (sf) gs = gs.filter(g => subsOf(platsOf(g)).toLowerCase().includes(sf === 'en' ? 'anglais' : 'français'));
-  gs.sort($('sort').value === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : (a, b) => b.updated - a.updated);
+  const so = $('sort').value;
+  gs.sort(so === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : so === 'note' ? (a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated : (a, b) => b.updated - a.updated);
   return gs;
 }
-function poster(g, small) {
-  return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span><span class="ttl">${esc(short(g.title))}</span>`}</div>`;
+function poster(g, small, note) {
+  return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span>${note ? `<span class="nt" aria-label="Ma note : ${note} sur 20">${note}<small>/20</small></span>` : ''}<span class="ttl">${esc(short(g.title))}</span>`}</div>`;
 }
 /* ---------- languages: dubbing and subtitles ---------- */
 // AniList does not say which languages a platform offers, but it credits the voice actors of each dub.
@@ -482,7 +499,8 @@ function platTags(g) {
   return b.o.slice().sort((x, y) => (y.k === 'crunchyroll') - (x.k === 'crunchyroll')).slice(0, 3).map(x => `<span class="tag${x.k === 'crunchyroll' ? ' cr' : ''}">${esc(x.n)}</span>`).join('');
 }
 function card(g) {
-  return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g)}
+  const n = noteOf(g);
+  return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g, false, n)}
     <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${platTags(g)}</div>${langBox(g.seasons.map(x => x.m.id), subsOf(platsOf(g)))}</div></button>`;
 }
 const catShut = new Set(LS.get('ma.catShut', []));
@@ -562,6 +580,9 @@ function drawDetail() {
     <button class="x" type="button" data-close aria-label="Fermer">×</button></div>
   <div class="db" style="--c:var(--c-${g.cat})">
     <div class="row"><span class="pill">${CAT[g.cat].l}</span><span class="muted">${esc(badge(g))}</span></div>
+    ${g.cat === 'todo' ? '' : (() => { const n = noteOf(g); return `<div class="rate"><div class="rh"><label for="dRate">Ma note</label><output id="dRateV" for="dRate">${n ? `${n}<small>/20</small>` : '<small>Pas encore noté</small>'}</output>
+      <button class="more" type="button" id="dRateX" ${n ? '' : 'hidden'}>Effacer</button></div>
+      <input type="range" id="dRate" min="0" max="20" step="1" value="${n}" data-root="${g.root}" aria-valuetext="${n ? n + ' sur 20' : 'Pas noté'}" class="${n ? '' : 'none'}"></div>`; })()}
     <div class="secs">
     ${desc ? sec('sum', 'Résumé', desc.split(/[.!?](\s|$)/)[0], `<div class="sum ${sumOpen ? 'open' : ''}"><p class="sumtxt" id="dSum" lang="${frDesc ? 'fr' : 'en'}">${esc(desc)}</p>
       <div class="sum-more">${frDesc ? '<span></span>' : '<button class="more" type="button" id="dTr">Traduire en français</button>'}
@@ -609,6 +630,20 @@ $('detail').addEventListener('input', e => {
   if (e.target.id !== 'dNotes') return;
   clearTimeout(noteT); const mid = +e.target.dataset.mid, v = e.target.value;
   noteT = setTimeout(() => saveNote(mid, v), 900);
+});
+// « Ma note » : the number follows the slider, and the note is saved once the finger lets go.
+const showNote = n => { const v = $('dRateV'), r = $('dRate'); if (!v) return; v.innerHTML = n ? `${n}<small>/20</small>` : '<small>Pas encore noté</small>'; r.value = n; r.classList.toggle('none', !n); r.setAttribute('aria-valuetext', n ? n + ' sur 20' : 'Pas noté'); $('dRateX').hidden = !n; };
+$('detail').addEventListener('input', e => { if (e.target.id === 'dRate') showNote(+e.target.value); });
+$('detail').addEventListener('change', async e => {
+  if (e.target.id !== 'dRate') return;
+  try { await setNote(+e.target.dataset.root, +e.target.value); } catch { }
+  render();
+});
+$('detail').addEventListener('click', async e => {
+  if (e.target.id !== 'dRateX') return;
+  const r = $('dRate'); showNote(0);
+  try { await setNote(+r.dataset.root, 0); } catch { }
+  render(); r.focus();
 });
 async function saveNote(mid, v) {
   const e = entries[mid]; if ((e?.notes || '') === v) return;
@@ -951,10 +986,11 @@ $('manyOut').addEventListener('keydown', e => { const i = e.target.dataset?.fixq
 /* ---------- recommendations ---------- */
 // Your taste: the genres and themes (tags) of what you watch, weighted by how much of it you have seen.
 // An anime you have finished counts most, one you are watching a little less, one you only plan to see a little.
+// Your note changes that: see noteW.
 function taste() {
   const g = {}, t = {}; let w0 = 0;
   for (const x of buildGroups()) {
-    const w = x.cat === 'todo' ? 0.3 : x.cat === 'watching' ? 1 : 1 + Math.min(x.seenN, 3) * 0.3;
+    const w = (x.cat === 'todo' ? 0.3 : x.cat === 'watching' ? 1 : 1 + Math.min(x.seenN, 3) * 0.3) * noteW(noteOf(x));
     w0 += w;
     for (const k of x.allGenres) g[k] = (g[k] || 0) + w;
     for (const k of x.tags) t[k] = (t[k] || 0) + w;
@@ -1015,7 +1051,9 @@ function moment(month) {
 const shelfHtml = s => `<section class="shelf"><div class="sh"><h3>${esc(s.t)}</h3>${s.sub ? `<p>${esc(s.sub)}</p>` : ''}</div><div class="row" role="list" aria-label="${esc(s.t)}">${s.items.map(recCard).join('')}</div></section>`;
 $('recBtn').addEventListener('click', async () => {
   const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id))), me = taste();
-  const base = gs.filter(g => g.cat !== 'todo').sort((a, b) => b.updated - a.updated).slice(0, 6);
+  // The anime you watched last, and those you loved most (15 out of 20 or more), wherever they are in your list.
+  const recent = gs.filter(g => g.cat !== 'todo').sort((a, b) => b.updated - a.updated).slice(0, 6);
+  const base = [...recent, ...gs.filter(g => !recent.includes(g) && noteOf(g) >= 15).sort((a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated).slice(0, 4)];
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
   try {
     if (recGenre) {
@@ -1052,29 +1090,32 @@ $('recBtn').addEventListener('click', async () => {
     // Each anime is shown once, on the first shelf that takes it; a shelf with fewer than 4 left is left out.
     const used = new Set(mine), take = (list, n = 15) => { const out = list.filter(x => x && !used.has(x.id) && keepRec(x, mine)).slice(0, n); if (out.length < 4) return []; out.forEach(x => used.add(x.id)); return out; };
     const byFit = list => list.map((x, i) => ({ x, s: fitTaste(x, me).s / 0.6 + 0.6 * (1 - i / list.length) })).sort((a, b) => b.s - a.s).map(o => o.x);
-    // What fans of the anime you watched last liked most: first « Inspiré par vous » (all of them together),
-    // then one shelf « Pour les fans de … » for each of those anime, with what is left.
+    // What fans of the anime you watched last or loved liked most: first « Inspiré par vous » (all of them together,
+    // each counting by your note, but every one of them in it), then one shelf for each of the anime you liked
+    // most, with what is left: « Parce que tu as adoré … » from 16 out of 20, else « Pour les fans de … ».
     const score = new Map(), per = [];
     for (const g of base) {
       const id = (g.rel.at(-1) || g.seasons[0]).m.id;
       const m = r?.Page.media.find(x => x.id === id) || r?.Page.media.find(x => g.seasons.some(s => s.m.id === x.id));
       const nodes = (m?.recommendations?.nodes || []).filter(n => n.mediaRecommendation);
-      for (const n of nodes) { const x = n.mediaRecommendation, o = score.get(x.id) || { x, v: 0 }; o.v += Math.max(1, n.rating || 0); score.set(x.id, o); }
+      const w = noteW(noteOf(g));
+      for (const n of nodes) { const x = n.mediaRecommendation, o = score.get(x.id) || { x, v: 0 }; o.v += Math.max(1, n.rating || 0) * w; score.set(x.id, o); }
       per.push({ g, list: nodes.map(n => n.mediaRecommendation) });
     }
     const top = Math.max(1, ...[...score.values()].map(o => o.v));
     const inspired = take([...score.values()].map(o => ({ x: o.x, s: 0.5 * Math.sqrt(o.v / top) + 0.5 * fitTaste(o.x, me).s / 0.6 })).sort((a, b) => b.s - a.s).map(o => o.x), 10);
     const fans = [];
-    for (const { g, list } of per) {
+    // Unnoted anime come between those noted 12 and 13; none for an anime under 10 out of 20.
+    for (const { g, list } of per.filter(x => !noteOf(x.g) || noteOf(x.g) >= 10).sort((a, b) => (noteOf(b.g) || 12.5) - (noteOf(a.g) || 12.5))) {
       if (fans.length >= 3) break;
       const name = g.title.split(': ')[0].replace(/\.$/, ''), items = take(list);
-      if (items.length) fans.push({ t: `Pour les fans de ${name}`, items });
+      if (items.length) fans.push({ t: noteOf(g) >= 16 ? `Parce que tu as adoré ${name}` : `Pour les fans de ${name}`, sub: noteOf(g) ? `Tu lui as mis ${noteOf(g)}/20` : '', items });
     }
     const soonCR = (d.soon?.media || []).filter(x => (x.externalLinks || []).some(l => /crunchyroll/i.test(l.site)));
     const soon = take(soonCR.length >= 4 ? soonCR : d.soon?.media || [], 15);
     const soonT = soonCR.length >= 4 ? 'Bientôt sur Crunchyroll' : 'Bientôt à l\'écran', soonSub = `À partir de ${MONTHS[[0, 3, 6, 9][['WINTER', 'SPRING', 'SUMMER', 'FALL'].indexOf(nx.s)]]} ${nx.y}`;
     const moItems = take(byFit(d.mo?.media || []));
-    const gShelves = favs.map((g, i) => ({ t: `Le meilleur ${/^[AEIOUH]/i.test(GENRES[g]) ? 'de l\'' : 'de la '}${GENRES[g].toLowerCase()}`, sub: 'Parce que c\'est ce que tu regardes le plus', items: take(byFit(d['g' + i]?.media || [])) }));
+    const gShelves = favs.map((g, i) => ({ t: `Le meilleur ${/^[AEIOUH]/i.test(GENRES[g]) ? 'de l\'' : /^(Drame|Mecha|Mystère|Sport|Surnaturel|Thriller|Psychologique)$/.test(GENRES[g]) ? 'du ' : 'de la '}${GENRES[g] === 'Psychologique' ? 'thriller psychologique' : GENRES[g].toLowerCase()}`, sub: 'Parce que c\'est ce que tu regardes le plus', items: take(byFit(d['g' + i]?.media || [])) }));
     const nowItems = take(byFit(d.now?.media || []));
     const topItems = take(byFit(d.top?.media || [])), films = take(byFit(d.films?.media || []));
     const shelves = [
@@ -1193,7 +1234,7 @@ async function connect(v) {
     LS.set('ma.token', token); LS.set('ma.viewer', viewer); syncErr = '';
   } catch (err) { token = null; throw err; }
   await pull(true);
-  for (const [mid, x] of Object.entries(localBefore).filter(([mid]) => !entries[mid])) { try { await saveEntry(mid, { status: x.status, progress: x.progress || 0, notes: x.notes || '' }); } catch { break; } }
+  for (const [mid, x] of Object.entries(localBefore).filter(([mid]) => !entries[mid])) { try { await saveEntry(mid, { status: x.status, progress: x.progress || 0, notes: x.notes || '', ...(x.score ? { score: x.score, n20: x.n20 } : {}) }); } catch { break; } }
   render(); toast(`Connexion réussie : ${viewer.name}`);
 }
 $('account').addEventListener('input', e => {
