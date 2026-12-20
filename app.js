@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261220090257';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261220090813';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -317,6 +317,9 @@ async function toFrench(key, text) {
 }
 // On Crunchyroll: in Belgium when JustWatch knows the anime, else from AniList's links.
 const onCR = g => beCR(g.root) ?? g.seasons.some(s => s.m.links.some(l => /crunchyroll/i.test(l.site)));
+// On a streaming platform of Belgium, all of which give French subtitles.
+const platsOf = g => beOf(g.root) ? beOf(g.root).o.map(x => x.n) : [...new Set(g.seasons.flatMap(s => s.m.links.map(l => l.site)))];
+const onBE = g => platsOf(g).length > 0;
 
 /* ---------- writes ---------- */
 async function saveEntry(mid, patch) {
@@ -419,7 +422,7 @@ function visible() {
   if (q) gs = gs.filter(g => (g.title + ' ' + g.romaji).toLowerCase().includes(q));
   const gf = $('genre').value; if (gf) gs = gs.filter(g => g.allGenres.includes(gf));
   const df = $('dubF').value; if (df) gs = gs.filter(g => g.seasons.some(x => dubs[x.m.id]?.[df]));
-  if ($('subF').value) gs = gs.filter(onCR);
+  const sf = $('subF').value; if (sf) gs = gs.filter(g => subsOf(platsOf(g)).toLowerCase().includes(sf === 'en' ? 'anglais' : 'français'));
   gs.sort($('sort').value === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : (a, b) => b.updated - a.updated);
   return gs;
 }
@@ -429,7 +432,7 @@ function poster(g, small) {
 /* ---------- languages: dubbing and subtitles ---------- */
 // AniList does not say which languages a platform offers, but it credits the voice actors of each dub.
 // A French or English cast means that dub exists. Japanese is the original voice of every anime here.
-// Subtitles: Crunchyroll gives French subtitles in Belgium and France.
+// Subtitles: from the platforms of Belgium (see subsOf).
 const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
 const SUBS = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15.5h7"/></svg>';
 const dubs = LS.get('ma.dubs', {});   // id -> { f: French cast, e: English cast, t: when it was checked }
@@ -439,11 +442,13 @@ const dubLine = ids => {
   const f = known.some(id => dubs[id].f), e = known.some(id => dubs[id].e);
   return ['Japonais', f && 'français', e && 'anglais'].filter(Boolean).join(', ');
 };
-const langBox = (ids, subsFr) => `<div class="lang" data-ids="${ids.join(',')}"${subsFr ? ' data-subs="1"' : ''}>${langHtml(ids, subsFr)}</div>`;
-function langHtml(ids, subsFr) {
+// French on every platform but HIDIVE (English only); English on every platform but ADN (French only).
+const subsOf = names => { const fr = names.some(n => !/^hidive$/i.test(n)), en = names.some(n => !/^(adn|animation digital network)$/i.test(n)); return [fr && 'Français', en && (fr ? 'anglais' : 'Anglais')].filter(Boolean).join(', '); };
+const langBox = (ids, subs) => `<div class="lang" data-ids="${ids.join(',')}"${subs ? ` data-subs="${esc(subs)}"` : ''}>${langHtml(ids, subs)}</div>`;
+function langHtml(ids, subs) {
   const d = dubLine(ids);
   return `<span class="ln" title="Doublage"${d ? '' : ' style="visibility:hidden"'}>${MIC}<span><span class="vh">Doublage : </span>${esc(d || 'Japonais')}</span></span>`
-    + (subsFr ? `<span class="ln" title="Sous-titres">${SUBS}<span><span class="vh">Sous-titres : </span>Français</span></span>` : '');
+    + (subs ? `<span class="ln" title="Sous-titres">${SUBS}<span><span class="vh">Sous-titres : </span>${esc(subs)}</span></span>` : '');
 }
 // Ask AniList which dubs exist for the anime not checked this month. Returns how many it checked.
 async function loadDubs(ids) {
@@ -454,7 +459,7 @@ async function loadDubs(ids) {
     for (const id of part) dubs[id] = { f: false, e: false, t: Date.now() };
     for (const m of d.Page.media) { const E = m.characters?.edges || []; dubs[m.id] = { f: E.some(x => x.f?.length), e: E.some(x => x.e?.length), t: Date.now() }; }
     LS.set('ma.dubs', dubs);
-    for (const b of document.querySelectorAll('.lang[data-ids]')) b.innerHTML = langHtml(b.dataset.ids.split(',').map(Number), !!b.dataset.subs);
+    for (const b of document.querySelectorAll('.lang[data-ids]')) b.innerHTML = langHtml(b.dataset.ids.split(',').map(Number), b.dataset.subs || '');
   }
   return need.length;
 }
@@ -478,7 +483,7 @@ function platTags(g) {
 }
 function card(g) {
   return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g)}
-    <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${platTags(g)}</div>${langBox(g.seasons.map(x => x.m.id), onCR(g))}</div></button>`;
+    <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${platTags(g)}</div>${langBox(g.seasons.map(x => x.m.id), subsOf(platsOf(g)))}</div></button>`;
 }
 const catShut = new Set(LS.get('ma.catShut', []));
 document.addEventListener('toggle', e => {
@@ -979,13 +984,16 @@ $('recGenres').addEventListener('click', e => {
 const recCard = r => {
   const g = { title: r.title.english || r.title.userPreferred || r.title.romaji, cover: r.coverImage?.large || '', color: r.coverImage?.color || '', years: r.startDate?.year || '' };
   const fr = beOf(r.id)?.fr || trDone['m' + r.id] || '', syn = fr || plainText(r.description).replace(/\s+/g, ' ');
-  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="${fr ? 'fr' : 'en'}" data-id="${r.id}" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${langBox([r.id], true)}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
+  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="${fr ? 'fr' : 'en'}" data-id="${r.id}" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${(() => { const ps = recPlats(r); return `<div class="tags">${ps.slice(0, 3).map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('')}</div>${langBox([r.id], subsOf(ps))}`; })()}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
 };
 let recDub = '';   // '' : every dub; 'f' : dubbed in French; 'e' : dubbed in English
-const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
-const keepRec = (r, mine) => baseRec(r, mine) && beCR(r.id) !== false && (!recDub || !!dubs[r.id]?.[recDub]);
+const aniBE = r => (r.externalLinks || []).filter(l => BE_SITES.test(/crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site)).map(l => /crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site);
+const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && aniBE(r).length > 0 && !isSequel(r);
+// Where a proposal can be watched in Belgium: JustWatch's platforms, else AniList's. Crunchyroll first.
+const recPlats = r => { const b = beOf(r.id), xs = b ? b.o.map(x => x.n) : [...new Set(aniBE(r))]; return xs.sort((a, c) => /crunchyroll/i.test(c) - /crunchyroll/i.test(a)); };
+const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.length > 0) && (!recDub || !!dubs[r.id]?.[recDub]);
 // Before showing the proposals: check them in Belgium (on Crunchyroll there, and their summary in French).
-const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est sur Crunchyroll en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
+const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est dispo en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
 const dubFirst = async (lists, mine) => { if (!recDub) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
 $('recDub').addEventListener('change', e => { recDub = e.target.value; $('recBtn').click(); });
@@ -1019,7 +1027,7 @@ $('recBtn').addEventListener('click', async () => {
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
       setTimeout(fillLangs);
-      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll dans ce genre${recDub ? ' avec ce doublage' : ''} pour l'instant : essaie un autre genre.</p>`;
+      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé en Belgique dans ce genre${recDub ? ' avec ce doublage' : ''} pour l'instant : essaie un autre genre.</p>`;
       return;
     }
     // Shelves, like Crunchyroll: ideas from what fans of your anime liked, then themes of the moment.
