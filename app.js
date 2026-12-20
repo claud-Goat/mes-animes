@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261220085325';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261220085700';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -331,6 +331,8 @@ function visible() {
   let gs = buildGroups();
   if (q) gs = gs.filter(g => (g.title + ' ' + g.romaji).toLowerCase().includes(q));
   const gf = $('genre').value; if (gf) gs = gs.filter(g => g.allGenres.includes(gf));
+  const df = $('dubF').value; if (df) gs = gs.filter(g => g.seasons.some(x => dubs[x.m.id]?.[df]));
+  if ($('subF').value) gs = gs.filter(onCR);
   gs.sort($('sort').value === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : (a, b) => b.updated - a.updated);
   return gs;
 }
@@ -356,21 +358,30 @@ function langHtml(ids, subsFr) {
   return `<span class="ln" title="Doublage"${d ? '' : ' style="visibility:hidden"'}>${MIC}<span><span class="vh">Doublage : </span>${esc(d || 'Japonais')}</span></span>`
     + (subsFr ? `<span class="ln" title="Sous-titres">${SUBS}<span><span class="vh">Sous-titres : </span>Français</span></span>` : '');
 }
+// Ask AniList which dubs exist for the anime not checked this month. Returns how many it checked.
+async function loadDubs(ids) {
+  const fresh = Date.now() - DUB_DAYS * 864e5, need = [...new Set(ids)].filter(id => id && !(dubs[id]?.t > fresh));
+  for (let i = 0; i < need.length; i += 25) {
+    const part = need.slice(i, i + 25);
+    const d = await gql(`query($ids:[Int]){Page(perPage:25){media(id_in:$ids){id characters(sort:ROLE,perPage:4){edges{f:voiceActors(language:FRENCH){id} e:voiceActors(language:ENGLISH){id}}}}}}`, { ids: part });
+    for (const id of part) dubs[id] = { f: false, e: false, t: Date.now() };
+    for (const m of d.Page.media) { const E = m.characters?.edges || []; dubs[m.id] = { f: E.some(x => x.f?.length), e: E.some(x => x.e?.length), t: Date.now() }; }
+    LS.set('ma.dubs', dubs);
+    for (const b of document.querySelectorAll('.lang[data-ids]')) b.innerHTML = langHtml(b.dataset.ids.split(',').map(Number), !!b.dataset.subs);
+  }
+  return need.length;
+}
+// After each drawing: the anime on screen, and every anime of your list, so that the « doublage » filter knows them all.
 let dubBusy = false;
 async function fillLangs() {
   if (dubBusy) return;
-  const boxes = [...document.querySelectorAll('.lang[data-ids]')], fresh = Date.now() - DUB_DAYS * 864e5;
-  const need = [...new Set(boxes.flatMap(b => b.dataset.ids.split(',').map(Number)))].filter(id => id && !(dubs[id]?.t > fresh));
-  dubBusy = true;
+  dubBusy = true; let n = 0;
   try {
-    for (let i = 0; i < need.length; i += 25) {
-      const d = await gql(`query($ids:[Int]){Page(perPage:25){media(id_in:$ids){id characters(sort:ROLE,perPage:4){edges{f:voiceActors(language:FRENCH){id} e:voiceActors(language:ENGLISH){id}}}}}}`, { ids: need.slice(i, i + 25) });
-      for (const m of d.Page.media) { const E = m.characters?.edges || []; dubs[m.id] = { f: E.some(x => x.f?.length), e: E.some(x => x.e?.length), t: Date.now() }; }
-      LS.set('ma.dubs', dubs);
-      for (const b of document.querySelectorAll('.lang[data-ids]')) b.innerHTML = langHtml(b.dataset.ids.split(',').map(Number), !!b.dataset.subs);
-    }
+    const shown = [...document.querySelectorAll('.lang[data-ids]')].flatMap(b => b.dataset.ids.split(',').map(Number));
+    n = await loadDubs([...shown, ...buildGroups().flatMap(g => g.seasons.map(x => x.m.id))]);
   } catch { /* no line this time; it is asked again next time */ }
   finally { dubBusy = false; }
+  if (n && $('dubF').value) render();
 }
 function card(g) {
   return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g)}
@@ -861,7 +872,12 @@ const recCard = r => {
   const syn = plainText(r.description).replace(/\s+/g, ' ');
   return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="en" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${langBox([r.id], true)}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
 };
-const keepRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
+let recDub = '';   // '' : every dub; 'f' : dubbed in French; 'e' : dubbed in English
+const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
+const keepRec = (r, mine) => baseRec(r, mine) && (!recDub || !!dubs[r.id]?.[recDub]);
+// With a dub chosen, check the dubs of every proposal first (once a month for each anime).
+const dubFirst = async (lists, mine) => { if (!recDub) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
+$('recDub').addEventListener('change', e => { recDub = e.target.value; $('recBtn').click(); });
 const REC_D = REC + ' description(asHtml:false)';
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 // AniList's seasons: winter is January to March, spring April to June, summer July to September, fall October to December.
@@ -887,10 +903,11 @@ $('recBtn').addEventListener('click', async () => {
       // A genre: its most popular anime on Crunchyroll, those closest to your taste first.
       const en = Object.keys(GENRES).find(k => GENRES[k] === recGenre);
       const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC_D}}}}`, { g: en });
+      await dubFirst([d.Page.media], mine);
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
       setTimeout(fillLangs);
-      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : '<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll dans ce genre pour l\'instant : essaie un autre genre.</p>';
+      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll dans ce genre${recDub ? ' avec ce doublage' : ''} pour l'instant : essaie un autre genre.</p>`;
       return;
     }
     // Shelves, like Crunchyroll: ideas from what fans of your anime liked, then themes of the moment.
@@ -910,6 +927,7 @@ $('recBtn').addEventListener('click', async () => {
       gql(`query{${shelvesQ.join(' ')}}`),
       ids.length ? gql(`query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:15){nodes{rating mediaRecommendation{${REC_D}}}}}}}`, { ids }) : null,
     ]);
+    await dubFirst([...Object.values(d).map(p => p?.media || []), ...(r?.Page.media || []).map(m => (m.recommendations?.nodes || []).map(n => n.mediaRecommendation))], mine);
     // Each anime is shown once, on the first shelf that takes it; a shelf with fewer than 4 left is left out.
     const used = new Set(mine), take = (list, n = 15) => { const out = list.filter(x => x && !used.has(x.id) && keepRec(x, mine)).slice(0, n); if (out.length < 4) return []; out.forEach(x => used.add(x.id)); return out; };
     const byFit = list => list.map((x, i) => ({ x, s: fitTaste(x, me).s / 0.6 + 0.6 * (1 - i / list.length) })).sort((a, b) => b.s - a.s).map(o => o.x);
@@ -948,7 +966,7 @@ $('recBtn').addEventListener('click', async () => {
       { t: 'Des films à voir', sub: 'Les films les mieux notés', items: films },
     ].filter(s => s?.items?.length);
     setTimeout(fillLangs);
-    $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : '<p class="muted" style="margin-top:16px">Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.</p>';
+    $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : `<p class="muted" style="margin-top:16px">${recDub ? 'Rien trouvé avec ce doublage pour l\'instant : choisis « Doublage » pour tout voir.' : 'Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.'}</p>`;
   } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
   finally { $('recBtn').disabled = false; }
 });
@@ -1157,7 +1175,7 @@ function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tab
 $('addBtn').addEventListener('click', () => openAdd('one'));
 $('tabOne').addEventListener('click', () => setTab(false)); $('tabMany').addEventListener('click', () => setTab(true));
 $('syncBtn').addEventListener('click', () => { drawAccount(); openSheet($('account')); });
-$('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('genre').addEventListener('change', render);
+$('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('genre').addEventListener('change', render); $('dubF').addEventListener('change', render); $('subF').addEventListener('change', render);
 // Stay in step with the other devices: on return to the app, and every 90 s while it is open.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && now() - lastPull > 20e3) pull(true); });
 setInterval(() => { if (document.visibilityState === 'visible' && token && !$('detail').open) pull(true); }, 90e3);
