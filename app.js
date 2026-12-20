@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261220085052';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261220085325';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -337,9 +337,44 @@ function visible() {
 function poster(g, small) {
   return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span><span class="ttl">${esc(short(g.title))}</span>`}</div>`;
 }
+/* ---------- languages: dubbing and subtitles ---------- */
+// AniList does not say which languages a platform offers, but it credits the voice actors of each dub.
+// A French or English cast means that dub exists. Japanese is the original voice of every anime here.
+// Subtitles: Crunchyroll gives French subtitles in Belgium and France.
+const MIC = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+const SUBS = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 12h4M13 12h4M7 15.5h7"/></svg>';
+const dubs = LS.get('ma.dubs', {});   // id -> { f: French cast, e: English cast, t: when it was checked }
+const DUB_DAYS = 30;
+const dubLine = ids => {
+  const known = ids.filter(id => dubs[id]); if (!known.length) return '';
+  const f = known.some(id => dubs[id].f), e = known.some(id => dubs[id].e);
+  return ['Japonais', f && 'français', e && 'anglais'].filter(Boolean).join(', ');
+};
+const langBox = (ids, subsFr) => `<div class="lang" data-ids="${ids.join(',')}"${subsFr ? ' data-subs="1"' : ''}>${langHtml(ids, subsFr)}</div>`;
+function langHtml(ids, subsFr) {
+  const d = dubLine(ids);
+  return `<span class="ln" title="Doublage"${d ? '' : ' style="visibility:hidden"'}>${MIC}<span><span class="vh">Doublage : </span>${esc(d || 'Japonais')}</span></span>`
+    + (subsFr ? `<span class="ln" title="Sous-titres">${SUBS}<span><span class="vh">Sous-titres : </span>Français</span></span>` : '');
+}
+let dubBusy = false;
+async function fillLangs() {
+  if (dubBusy) return;
+  const boxes = [...document.querySelectorAll('.lang[data-ids]')], fresh = Date.now() - DUB_DAYS * 864e5;
+  const need = [...new Set(boxes.flatMap(b => b.dataset.ids.split(',').map(Number)))].filter(id => id && !(dubs[id]?.t > fresh));
+  dubBusy = true;
+  try {
+    for (let i = 0; i < need.length; i += 25) {
+      const d = await gql(`query($ids:[Int]){Page(perPage:25){media(id_in:$ids){id characters(sort:ROLE,perPage:4){edges{f:voiceActors(language:FRENCH){id} e:voiceActors(language:ENGLISH){id}}}}}}`, { ids: need.slice(i, i + 25) });
+      for (const m of d.Page.media) { const E = m.characters?.edges || []; dubs[m.id] = { f: E.some(x => x.f?.length), e: E.some(x => x.e?.length), t: Date.now() }; }
+      LS.set('ma.dubs', dubs);
+      for (const b of document.querySelectorAll('.lang[data-ids]')) b.innerHTML = langHtml(b.dataset.ids.split(',').map(Number), !!b.dataset.subs);
+    }
+  } catch { /* no line this time; it is asked again next time */ }
+  finally { dubBusy = false; }
+}
 function card(g) {
   return `<button class="card" type="button" data-root="${g.root}" style="--c:var(--c-${g.cat})">${poster(g)}
-    <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${onCR(g) ? '<span class="tag cr">Crunchyroll</span>' : ''}</div></div></button>`;
+    <div class="meta">${strip(g)}<small>${esc(badge(g))}</small><div class="tags">${onCR(g) ? '<span class="tag cr">Crunchyroll</span>' : ''}</div>${langBox(g.seasons.map(x => x.m.id), onCR(g))}</div></button>`;
 }
 const catShut = new Set(LS.get('ma.catShut', []));
 document.addEventListener('toggle', e => {
@@ -382,7 +417,7 @@ function render() {
       return `<section class="cat" style="--c:var(--c-${c.k})"><div class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><small>${c.d}</small></div>${body}</section>`;
     }).join('') || '<p class="empty muted">Aucun animé ne correspond à ta recherche.</p>';
   }
-  setSync();
+  setSync(); fillLangs();
 }
 
 /* ---------- detail ---------- */
@@ -824,7 +859,7 @@ $('recGenres').addEventListener('click', e => {
 const recCard = r => {
   const g = { title: r.title.english || r.title.userPreferred || r.title.romaji, cover: r.coverImage?.large || '', color: r.coverImage?.color || '', years: r.startDate?.year || '' };
   const syn = plainText(r.description).replace(/\s+/g, ' ');
-  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="en" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
+  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="en" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${langBox([r.id], true)}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
 };
 const keepRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
 const REC_D = REC + ' description(asHtml:false)';
@@ -854,6 +889,7 @@ $('recBtn').addEventListener('click', async () => {
       const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC_D}}}}`, { g: en });
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
+      setTimeout(fillLangs);
       $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : '<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll dans ce genre pour l\'instant : essaie un autre genre.</p>';
       return;
     }
@@ -911,6 +947,7 @@ $('recBtn').addEventListener('click', async () => {
       { t: 'Les incontournables', sub: 'Les mieux notés de tous les temps', items: topItems },
       { t: 'Des films à voir', sub: 'Les films les mieux notés', items: films },
     ].filter(s => s?.items?.length);
+    setTimeout(fillLangs);
     $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : '<p class="muted" style="margin-top:16px">Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.</p>';
   } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
   finally { $('recBtn').disabled = false; }
