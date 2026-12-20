@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261219204446';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261220085052';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -17,8 +17,8 @@ const LS = {
 
 const CATS = [
   { k: 'watching', l: 'En cours', d: "Tu es en train de le regarder." },
-  { k: 'waiting', l: 'À suivre', d: "Tu as tout vu, mais d'autres saisons arrivent ou sont probables." },
   { k: 'todo', l: 'À regarder', d: 'Pas encore commencé.' },
+  { k: 'waiting', l: 'À suivre', d: "Tu as tout vu, mais d'autres saisons arrivent ou sont probables." },
   { k: 'done', l: 'Fini', d: "Tout vu, et aucune suite n'est prévue." },
 ];
 const CAT = Object.fromEntries(CATS.map(c => [c.k, c]));
@@ -820,54 +820,107 @@ $('recGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-rg]'); if (!b) return;
   recGenre = b.dataset.rg; drawRecGenres(); $('recBtn').click();
 });
-const recCard = (r, why) => {
+// A card: the poster, the start of the summary (touch it to read more), and the button to add it.
+const recCard = r => {
   const g = { title: r.title.english || r.title.userPreferred || r.title.romaji, cover: r.coverImage?.large || '', color: r.coverImage?.color || '', years: r.startDate?.year || '' };
-  return `<div class="rec">${poster(g)}<span class="why">${esc(why)}</span><span class="why">${esc((r.genres || []).filter(x => GENRES[x]).slice(0, 3).map(x => GENRES[x]).join(', '))}</span><button class="btn sm ghost" type="button" data-rec="${r.id}">Ajouter à « À regarder »</button></div>`;
+  const syn = plainText(r.description).replace(/\s+/g, ' ');
+  return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="en" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}<button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button></div>`;
 };
 const keepRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && (r.externalLinks || []).some(l => /crunchyroll/i.test(l.site)) && !isSequel(r);
+const REC_D = REC + ' description(asHtml:false)';
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+// AniList's seasons: winter is January to March, spring April to June, summer July to September, fall October to December.
+const seasonOf = d => ({ s: ['WINTER', 'SPRING', 'SUMMER', 'FALL'][Math.floor(d.getMonth() / 3)], y: d.getFullYear() });
+// A theme for the time of year, like the shelves of Crunchyroll. Each is one AniList genre or tag.
+function moment(month) {
+  if (month === 11) return { t: 'Restez au chaud pour les fêtes', sub: 'Des séries douces et réconfortantes', f: 'tag:"Iyashikei"' };
+  if (month === 1) return { t: 'Pour la Saint-Valentin', sub: 'Les plus belles romances', f: 'genre:"Romance"' };
+  if (month === 0 || month === 2) return { t: 'Bien au chaud cet hiver', sub: 'Des séries douces et réconfortantes', f: 'tag:"Iyashikei"' };
+  if (month === 9) return { t: 'Frissons d\'Halloween', sub: 'De quoi avoir peur', f: 'genre:"Horror"' };
+  if (month === 8) return { t: 'C\'est la rentrée', sub: 'Des histoires au lycée', f: 'tag:"School"' };
+  if (month === 10) return { t: 'Les longues soirées d\'automne', sub: 'Des mystères à résoudre', f: 'genre:"Mystery"' };
+  if (month >= 5) return { t: 'L\'été des sports', sub: 'Pour se donner à fond', f: 'genre:"Sports"' };
+  return { t: 'Le printemps pour se détendre', sub: 'Des séries douces et légères', f: 'genre:"Slice of Life"' };
+}
+const shelfHtml = s => `<section class="shelf"><div class="sh"><h3>${esc(s.t)}</h3>${s.sub ? `<p>${esc(s.sub)}</p>` : ''}</div><div class="row" role="list" aria-label="${esc(s.t)}">${s.items.map(recCard).join('')}</div></section>`;
 $('recBtn').addEventListener('click', async () => {
   const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id))), me = taste();
   const base = gs.filter(g => g.cat !== 'todo').sort((a, b) => b.updated - a.updated).slice(0, 6);
-  if (!recGenre && !base.length) { $('recOut').innerHTML = '<p class="muted" style="margin-top:16px">Coche d\'abord quelques saisons que tu as vues : les propositions partent de là. Tu peux aussi choisir un genre.</p>'; return; }
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
   try {
-    let list;
     if (recGenre) {
       // A genre: its most popular anime on Crunchyroll, those closest to your taste first.
       const en = Object.keys(GENRES).find(k => GENRES[k] === recGenre);
-      const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC}}}}`, { g: en });
+      const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC_D}}}}`, { g: en });
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
-      list = rs.map(r => { const f = fitTaste(r, me), others = f.why.filter(k => k !== recGenre); return { r, s: 0.55 * f.s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top), why: others.length ? `${recGenre}, et tu aimes ${others.join(' et ').toLowerCase()}` : `Parmi les plus suivis en ${recGenre.toLowerCase()}` }; });
-    } else {
-      // For you: what fans of your latest anime liked, ranked by their votes and by how well it fits your taste.
-      const ids = base.map(g => (g.rel.at(-1) || g.seasons[0]).m.id);
-      const d = await gql(`query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:10){nodes{rating mediaRecommendation{${REC}}}}}}}`, { ids });
-      const score = new Map();
-      for (const m of d.Page.media) {
-        const from = base.find(g => g.seasons.some(s => s.m.id === m.id))?.title || '';
-        for (const n of m.recommendations?.nodes || []) {
-          const r = n.mediaRecommendation; if (!keepRec(r, mine)) continue;
-          const x = score.get(r.id) || { r, v: 0, from: [] }; x.v += Math.max(1, n.rating || 0); if (from && !x.from.includes(from)) x.from.push(from); score.set(r.id, x);
-        }
-      }
-      const xs = [...score.values()], top = Math.max(1, ...xs.map(x => x.v));
-      list = xs.map(x => {
-        const f = fitTaste(x.r, me), liked = x.from.slice(0, 2).map(t => short(t).replace(/\.$/, '')).join(' et ');
-        return { r: x.r, src: x.from[0], s: 0.5 * Math.sqrt(x.v / top) + 0.5 * f.s / 0.6, why: `Parce que tu as aimé ${liked}` + (f.why.length ? `, et tu aimes ${f.why.join(' et ').toLowerCase()}` : '') };
-      });
+      const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
+      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : '<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll dans ce genre pour l\'instant : essaie un autre genre.</p>';
+      return;
     }
-    // At most 4 ideas from the same anime of yours, so that the list covers more of what you like.
-    const per = {}; list = list.sort((a, b) => b.s - a.s).filter(x => !x.src || (per[x.src] = (per[x.src] || 0) + 1) <= 4).slice(0, 12);
-    if (!list.length) { $('recOut').innerHTML = `<p class="muted" style="margin-top:16px">Rien trouvé sur Crunchyroll pour l'instant${recGenre ? ' dans ce genre' : ''} : ${recGenre ? 'essaie un autre genre.' : 'coche d\'autres animés et réessaie.'}</p>`; return; }
-    $('recOut').innerHTML = `<div class="rgrid">${list.map(x => recCard(x.r, x.why)).join('')}</div>`;
+    // Shelves, like Crunchyroll: ideas from what fans of your anime liked, then themes of the moment.
+    const now = new Date(), cur = seasonOf(now), nx = seasonOf(new Date(now.getFullYear(), now.getMonth() + 3, 1)), mo = moment(now.getMonth());
+    const favs = Object.keys(me.g).sort((a, b) => me.g[b] - me.g[a]).slice(0, 2).map(k => Object.keys(GENRES).find(e => GENRES[e] === k)).filter(Boolean);
+    const page = (n, f) => `${n}:Page(perPage:30){media(type:ANIME,isAdult:false,${f}){${REC_D}}}`;
+    const shelvesQ = [
+      page('soon', `season:${nx.s},seasonYear:${nx.y},sort:POPULARITY_DESC`),
+      page('now', `season:${cur.s},seasonYear:${cur.y},status:RELEASING,sort:POPULARITY_DESC`),
+      page('mo', `${mo.f},sort:SCORE_DESC,popularity_greater:15000`),
+      ...favs.map((g, i) => page('g' + i, `genre:"${g}",sort:SCORE_DESC,popularity_greater:20000`)),
+      `top:Page(perPage:50){media(type:ANIME,isAdult:false,sort:SCORE_DESC,popularity_greater:150000,format_in:[TV,ONA]){${REC_D}}}`,
+      page('films', 'sort:SCORE_DESC,popularity_greater:30000,format:MOVIE'),
+    ];
+    const ids = base.map(g => (g.rel.at(-1) || g.seasons[0]).m.id);
+    const [d, r] = await Promise.all([
+      gql(`query{${shelvesQ.join(' ')}}`),
+      ids.length ? gql(`query($ids:[Int]){Page(perPage:10){media(id_in:$ids){id recommendations(sort:RATING_DESC,perPage:15){nodes{rating mediaRecommendation{${REC_D}}}}}}}`, { ids }) : null,
+    ]);
+    // Each anime is shown once, on the first shelf that takes it; a shelf with fewer than 4 left is left out.
+    const used = new Set(mine), take = (list, n = 15) => { const out = list.filter(x => x && !used.has(x.id) && keepRec(x, mine)).slice(0, n); if (out.length < 4) return []; out.forEach(x => used.add(x.id)); return out; };
+    const byFit = list => list.map((x, i) => ({ x, s: fitTaste(x, me).s / 0.6 + 0.6 * (1 - i / list.length) })).sort((a, b) => b.s - a.s).map(o => o.x);
+    // What fans of the anime you watched last liked most: first « Inspiré par vous » (all of them together),
+    // then one shelf « Pour les fans de … » for each of those anime, with what is left.
+    const score = new Map(), per = [];
+    for (const g of base) {
+      const id = (g.rel.at(-1) || g.seasons[0]).m.id;
+      const m = r?.Page.media.find(x => x.id === id) || r?.Page.media.find(x => g.seasons.some(s => s.m.id === x.id));
+      const nodes = (m?.recommendations?.nodes || []).filter(n => n.mediaRecommendation);
+      for (const n of nodes) { const x = n.mediaRecommendation, o = score.get(x.id) || { x, v: 0 }; o.v += Math.max(1, n.rating || 0); score.set(x.id, o); }
+      per.push({ g, list: nodes.map(n => n.mediaRecommendation) });
+    }
+    const top = Math.max(1, ...[...score.values()].map(o => o.v));
+    const inspired = take([...score.values()].map(o => ({ x: o.x, s: 0.5 * Math.sqrt(o.v / top) + 0.5 * fitTaste(o.x, me).s / 0.6 })).sort((a, b) => b.s - a.s).map(o => o.x), 10);
+    const fans = [];
+    for (const { g, list } of per) {
+      if (fans.length >= 3) break;
+      const name = g.title.split(': ')[0].replace(/\.$/, ''), items = take(list);
+      if (items.length) fans.push({ t: `Pour les fans de ${name}`, items });
+    }
+    const soonCR = (d.soon?.media || []).filter(x => (x.externalLinks || []).some(l => /crunchyroll/i.test(l.site)));
+    const soon = take(soonCR.length >= 4 ? soonCR : d.soon?.media || [], 15);
+    const soonT = soonCR.length >= 4 ? 'Bientôt sur Crunchyroll' : 'Bientôt à l\'écran', soonSub = `À partir de ${MONTHS[[0, 3, 6, 9][['WINTER', 'SPRING', 'SUMMER', 'FALL'].indexOf(nx.s)]]} ${nx.y}`;
+    const moItems = take(byFit(d.mo?.media || []));
+    const gShelves = favs.map((g, i) => ({ t: `Le meilleur ${/^[AEIOUH]/i.test(GENRES[g]) ? 'de l\'' : 'de la '}${GENRES[g].toLowerCase()}`, sub: 'Parce que c\'est ce que tu regardes le plus', items: take(byFit(d['g' + i]?.media || [])) }));
+    const nowItems = take(byFit(d.now?.media || []));
+    const topItems = take(byFit(d.top?.media || [])), films = take(byFit(d.films?.media || []));
+    const shelves = [
+      { t: 'Inspiré par vous', sub: 'Ce que les fans de tes animés ont aimé', items: inspired },
+      { t: soonT, sub: soonSub, items: soon },
+      fans[0], { t: mo.t, sub: mo.sub, items: moItems }, fans[1], gShelves[0],
+      { t: 'Les simulcasts du moment', sub: 'En diffusion cette saison', items: nowItems },
+      fans[2], gShelves[1],
+      { t: 'Les incontournables', sub: 'Les mieux notés de tous les temps', items: topItems },
+      { t: 'Des films à voir', sub: 'Les films les mieux notés', items: films },
+    ].filter(s => s?.items?.length);
+    $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : '<p class="muted" style="margin-top:16px">Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.</p>';
   } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
   finally { $('recBtn').disabled = false; }
 });
 $('recOut').addEventListener('click', async e => {
+  const syn = e.target.closest('.syn'); if (syn) { syn.classList.toggle('open'); return; }
   const t = e.target.closest('[data-rec]'); if (!t) return;
   t.disabled = true; t.innerHTML = '<span class="spin"></span>';
   try { await expand([+t.dataset.rec], 0); const ids = chainOf(+t.dataset.rec).map(m => m.id); await addFranchise(ids, []); t.textContent = 'Ajouté'; render(); }
-  catch { t.disabled = false; t.textContent = 'Ajouter à « À regarder »'; }
+  catch { t.disabled = false; t.textContent = '+ À regarder'; }
 });
 
 /* ---------- theme: colour and light / dark ---------- */

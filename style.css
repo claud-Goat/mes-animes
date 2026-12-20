@@ -51,7 +51,7 @@ section.cat{margin:22px 0 36px}
 .card{display:flex;flex-direction:column;gap:10px;text-align:start;padding:0;border:0;background:none;position:relative;color:inherit}
 .poster{aspect-ratio:5/7;border-radius:8px;overflow:hidden;position:relative;background:var(--pc,#2b3a5e);color:#fff;transition:transform 160ms var(--ease-out);box-shadow:0 1px 0 #0000000d}
 .poster img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.poster::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#0b0d16f0 0%,#0b0d16b3 26%,#0b0d1600 58%)}
+.poster::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#060810 0%,#060810e6 22%,#060810a6 42%,#06081040 62%,#06081000 78%)}
 .poster .ttl{position:absolute;left:12px;right:12px;bottom:12px;z-index:1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;font-family:var(--serif);font-weight:800;font-size:clamp(16px,1.9vw,19px);line-height:1.15;overflow-wrap:anywhere;text-shadow:0 1px 10px #0008}
 .poster .yr{position:absolute;left:12px;top:10px;z-index:1;font-size:12px;font-weight:700;background:#0b0d1699;padding:1px 7px;border-radius:4px}
 @media(hover:hover) and (pointer:fine){.card:hover .poster{transform:translateY(-3px)}}
@@ -283,3 +283,20 @@ details.cat:not([open]){margin:6px 0;border-bottom:1px solid var(--line)}
 details.cat::details-content{transition:content-visibility 200ms allow-discrete,opacity 200ms var(--ease-out);opacity:0}
 details.cat[open]::details-content{opacity:1}
 @media(prefers-reduced-motion:reduce){details.cat::details-content{transition:none}}
+
+/* « Découvrir » : shelves that scroll sideways, like Crunchyroll, and the start of each summary */
+#recBtn{display:none}
+.shelf{margin-top:30px}
+.shelf .sh{margin-bottom:12px}
+.shelf h3{margin:0;font:800 20px/1.25 var(--serif,inherit);color:var(--ink)}
+.shelf .sh p{margin:2px 0 0;font-size:13px;color:var(--soft)}
+.shelf .row{display:grid;grid-auto-flow:column;grid-auto-columns:168px;gap:14px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:none;padding-bottom:4px}
+.shelf .row::-webkit-scrollbar{display:none}
+.shelf .rec{scroll-snap-align:start}
+.rec .syn{margin:0;font-size:13px;line-height:1.4;color:var(--soft);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden;cursor:pointer}
+.rec .syn{min-height:5.6em}
+.rec .syn.open{display:block;-webkit-line-clamp:unset;line-clamp:none;max-height:14em;overflow-y:auto;overscroll-behavior:contain}
+.shelf .row{align-items:start}
+@media(max-width:600px){
+  .shelf .row{grid-auto-columns:42%;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}
+}
