@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222203032';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222203452';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1080,7 +1080,28 @@ function moment(month) {
   if (month >= 5) return { t: 'L\'été des sports', sub: 'Pour se donner à fond', f: 'genre:"Sports"' };
   return { t: 'Le printemps pour se détendre', sub: 'Des séries douces et légères', f: 'genre:"Slice of Life"' };
 }
-const shelfHtml = s => `<section class="shelf"><div class="sh"><h3>${esc(s.t)}</h3>${s.sub ? `<p>${esc(s.sub)}</p>` : ''}</div><div class="row" role="list" aria-label="${esc(s.t)}">${s.items.map(recCard).join('')}</div></section>`;
+// With a mouse, a row has an arrow at each side (style.css hides them on a touch screen, where the finger does it).
+const railBtn = (n, l) => `<button class="rb ${n < 0 ? 'prev' : 'next'}" type="button" data-rail="${n}" aria-label="${l}" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${n < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}"/></svg></button>`;
+const rail = row => `<div class="rail">${row}${railBtn(-1, 'Revenir en arrière')}${railBtn(1, 'Voir la suite')}</div>`;
+function fitRail(r) {
+  const row = r.firstElementChild, w = row.clientWidth; if (!w) return;
+  const [prev, next] = r.querySelectorAll(':scope>.rb'), end = row.scrollWidth - w, had = document.activeElement;
+  prev.hidden = row.scrollLeft < 4; next.hidden = row.scrollLeft > end - 4;
+  if (had === prev && prev.hidden) next.focus({ preventScroll: true }); else if (had === next && next.hidden) prev.focus({ preventScroll: true });
+  const p = row.querySelector('.poster'); if (p) r.style.setProperty('--ry', p.offsetHeight / 2 + 'px');
+}
+const fitRails = box => box.querySelectorAll('.rail').forEach(fitRail);
+{
+  const sized = new ResizeObserver(es => es.forEach(e => fitRails(e.target))), drawn = new MutationObserver(ms => new Set(ms.map(m => m.target)).forEach(fitRails));
+  for (const box of [$('recOut'), $('frOut'), $('meOut')]) { sized.observe(box); drawn.observe(box, { childList: true }); }
+}
+document.addEventListener('scroll', e => { const r = e.target.parentElement; if (r?.classList.contains('rail')) fitRail(r); }, { capture: true, passive: true });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-rail]'); if (!b) return;
+  const row = b.parentElement.firstElementChild;
+  row.scrollBy({ left: b.dataset.rail * Math.max(180, row.clientWidth * 0.8), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+});
+const shelfHtml = s => `<section class="shelf"><div class="sh"><h3>${esc(s.t)}</h3>${s.sub ? `<p>${esc(s.sub)}</p>` : ''}</div>${rail(`<div class="row" role="list" aria-label="${esc(s.t)}">${s.items.map(recCard).join('')}</div>`)}</section>`;
 $('recBtn').addEventListener('click', async () => {
   const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id))), me = taste();
   // The anime you watched last, and those you loved most (15 out of 20 or more), wherever they are in your list.
@@ -1406,7 +1427,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-lot]')) { 
 /* ---------- « Moi »: what you have watched ---------- */
 const nf = n => n.toLocaleString('fr-BE');
 const mini = (g, sub) => `<button class="mini" type="button" data-hero="${g.root}">${poster(g, true)}<b>${esc(g.name)}</b><span>${esc(sub)}</span></button>`;
-const miniShelf = (t, sub, xs) => xs.length ? `<section class="shelf"><div class="sh"><h3>${esc(t)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</div><div class="row minis">${xs.join('')}</div></section>` : '';
+const miniShelf = (t, sub, xs) => xs.length ? `<section class="shelf"><div class="sh"><h3>${esc(t)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</div>${rail(`<div class="row minis">${xs.join('')}</div>`)}</section>` : '';
 function drawMe() {
   if (filter !== 'me') return;
   const gs = buildGroups(), started = gs.filter(g => g.cat !== 'todo');

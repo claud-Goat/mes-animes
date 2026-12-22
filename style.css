@@ -496,3 +496,16 @@ body.cal #calPage,body.me #mePage{display:block}
   .bottomnav button[aria-pressed=true]::before{display:none}
   body{padding-bottom:calc(60px + var(--safe-b))}
 }
+
+/* Arrows at the sides of a row, for the mouse only */
+.rail{position:relative}
+.rb{display:none}
+@media(hover:hover) and (pointer:fine){
+  .rb:not([hidden]){position:absolute;top:var(--ry,90px);z-index:3;display:grid;place-items:center;width:44px;height:44px;margin-top:-22px;padding:0;border-radius:50%;border:0;background:var(--ink);color:var(--bg);box-shadow:0 4px 16px #0008;cursor:pointer;transition:background-color 140ms ease,color 140ms ease}
+  .rb.prev{left:-14px}
+  .rb.next{right:-14px}
+  .rb:hover{background:var(--shu);color:var(--on-shu)}
+  .rb:active{transform:scale(.95)}
+  .rb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+}
+@media(hover:hover) and (pointer:fine) and (min-width:601px){.chips{flex-wrap:wrap}}
