@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222210101';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222220459';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -232,6 +232,28 @@ function strip(g, big) {
 // Web pages may not read JustWatch's answers: the phone app asks through Android, the PC app is allowed,
 // the test server on this PC passes it on. In a plain browser, the app keeps AniList's information.
 const JW = 'https://apis.justwatch.com/graphql', BE_DAYS = 14;
+// The country whose catalogue is shown. A list made before this choice existed was made for Belgium.
+const LANDS = { BE: ['Belgique', 'en Belgique', 'la Belgique'], FR: ['France', 'en France', 'la France'], CH: ['Suisse', 'en Suisse', 'la Suisse'], LU: ['Luxembourg', 'au Luxembourg', 'le Luxembourg'], CA: ['Canada', 'au Canada', 'le Canada'], MA: ['Maroc', 'au Maroc', 'le Maroc'], DZ: ['Algérie', 'en Algérie', "l'Algérie"], TN: ['Tunisie', 'en Tunisie', 'la Tunisie'], SN: ['Sénégal', 'au Sénégal', 'le Sénégal'] };
+function guessLand() {
+  if (Object.keys(entries).length || token) return 'BE';
+  let z = ''; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { }
+  const byZone = { 'Europe/Brussels': 'BE', 'Europe/Paris': 'FR', 'Europe/Zurich': 'CH', 'Europe/Luxembourg': 'LU', 'Africa/Casablanca': 'MA', 'Africa/Algiers': 'DZ', 'Africa/Tunis': 'TN', 'Africa/Dakar': 'SN' }[z];
+  return byZone || (navigator.languages || []).map(l => l.slice(-2)).find(c => LANDS[c]) || 'FR';
+}
+let land = LANDS[LS.get('ma.land', '')] ? LS.get('ma.land', '') : guessLand();
+const inLand = () => LANDS[land][1], ofLand = () => LANDS[land][2];
+function drawLand() {
+  for (const x of document.querySelectorAll('[data-in]')) x.textContent = inLand();
+  for (const x of document.querySelectorAll('[data-of]')) x.textContent = ofLand();
+  $('land').innerHTML = Object.entries(LANDS).map(([k, v]) => `<option value="${k}" ${k === land ? 'selected' : ''}>${v[0]}</option>`).join('');
+}
+// Another country: what was known of the platforms is asked again, there.
+function setLand(k) {
+  if (!LANDS[k]) return;
+  const same = k === land; land = k; LS.set('ma.land', k); drawLand(); if (same) return;
+  for (const id of Object.keys(be)) delete be[id];
+  LS.set('ma.be', be); jwStop = 0; $('recOut').innerHTML = ''; render();
+}
 const be = LS.get('ma.be', {});   // AniList id -> { t: when, m: found on JustWatch, fr: summary in French, o: [{ k, n, u }] platforms in Belgium }
 let jwStop = 0;   // after a failure, JustWatch is left alone until then: asking again at once would never end
 async function jwPost(body) {
@@ -252,22 +274,24 @@ function jwMatch(edges, x) {
   return edges.map(e => e.node).find(n => (n.objectType === 'MOVIE') === !!x.movie && (!x.year || !n.content?.originalReleaseYear || Math.abs(n.content.originalReleaseYear - x.year) <= 1)
     && [n.content?.title, n.content?.originalTitle, n.content?.title?.split(':')[0]].map(s => norm(s || '')).some(t => names.has(t)));
 }
-const FIELDS_JW = 'edges{node{objectType content(country:BE,language:"fr"){title originalTitle originalReleaseYear shortDescription} offers(country:BE,platform:WEB){monetizationType package{clearName technicalName} standardWebURL}}}';
+const fieldsJW = c => `edges{node{objectType content(country:${c},language:"fr"){title originalTitle originalReleaseYear shortDescription} offers(country:${c},platform:WEB){monetizationType package{clearName technicalName} standardWebURL}}}`;
 // Ask for the anime not checked these last two weeks, 15 at a time. Returns how many it checked.
 async function beLook(items) {
   if (now() < jwStop) return 0;
+  const c = land;
   const fresh = Date.now() - BE_DAYS * 864e5, seen = new Set();
   const need = items.filter(x => x && x.id && x.title && !(be[x.id]?.t > fresh) && !seen.has(x.id) && seen.add(x.id));
   const parts = []; for (let i = 0; i < need.length; i += 15) parts.push(need.slice(i, i + 15));
   try {
     for (let i = 0; i < parts.length; i += 3) await Promise.all(parts.slice(i, i + 3).map(async part => {
-      const q = `query(${part.map((_, j) => `$q${j}:String!`).join(',')}){${part.map((_, j) => `a${j}:popularTitles(country:BE,first:4,filter:{searchQuery:$q${j}}){${FIELDS_JW}}`).join(' ')}}`;
+      const q = `query(${part.map((_, j) => `$q${j}:String!`).join(',')}){${part.map((_, j) => `a${j}:popularTitles(country:${c},first:4,filter:{searchQuery:$q${j}}){${fieldsJW(c)}}`).join(' ')}}`;
       const d = await jwPost({ query: q, variables: Object.fromEntries(part.map((x, j) => [`q${j}`, x.title])) });
+      if (c !== land) return;   // the country changed meanwhile
       part.forEach((x, j) => {
         const n = jwMatch(d.data?.[`a${j}`]?.edges || [], x), o = [];
         for (const f of n?.offers || []) {
           const k = f.package?.technicalName || '';
-          if (!['FLATRATE', 'FREE', 'ADS'].includes(f.monetizationType) || (/^amazon/.test(k) && k !== 'amazonprimevideo') || o.some(y => y.k === k)) continue;
+          if (!['FLATRATE', 'FREE', 'ADS'].includes(f.monetizationType) || (/^amazon/.test(k) && k !== 'amazonprimevideo') || /withads$/.test(k) || o.some(y => y.k === k)) continue;
           o.push({ k, n: f.package.clearName, u: f.standardWebURL });
         }
         be[x.id] = { t: Date.now(), m: !!n, fr: n?.content?.shortDescription || '', o };
@@ -288,9 +312,9 @@ const recItem = r => ({ id: r.id, title: r.title.english || r.title.userPreferre
 let beBusy = false;
 async function fillBe() {
   if (beBusy || now() < jwStop) return;
-  beBusy = true; let n = 0;
+  beBusy = true; let n = 0; const c = land;
   try { n = await beLook(buildGroups().map(beItem)); } finally { beBusy = false; }
-  if (n) render();
+  if (n || c !== land) render();
 }
 /* ---------- translation into French, inside the app ---------- */
 // The summary from JustWatch is already in French. For the others, MyMemory translates in a few seconds
@@ -355,16 +379,24 @@ function seenPatch(m) { return m.status === 'RELEASING' ? { status: 'CURRENT', p
 // Episodes of a season that are out (for a season on air, those aired so far), and how many of them are seen.
 const epsOut = m => m.status === 'NOT_YET_RELEASED' ? 0 : aired(m);
 const epsSeenOf = s => { const n = epsOut(s.m); return s.seen ? n : Math.min(n, s.e?.progress || 0); };
+// What is ticked as you watch is counted by year, for « Mon bilan » (adding an anime already seen does not count).
+const eplog = LS.get('ma.log', {});
+function logEps(mid, n) {
+  const y = eplog[new Date().getFullYear()] ??= {}; if (!n) return;
+  y[mid] = Math.max(0, (y[mid] || 0) + n); if (!y[mid]) delete y[mid]; LS.set('ma.log', eplog);
+}
+const seenOfMid = mid => { const m = media[mid], e = entries[mid]; return m ? epsSeenOf({ m, e, seen: m.status !== 'NOT_YET_RELEASED' && isSeen(m, e) }) : 0; };
 const openEps = new Set();   // seasons whose episode grid is unfolded, kept open while the sheet redraws
 // Seen up to episode k of season mid: all of it is « vue », part of it « en cours », none « à regarder ».
 async function setProgress(root, mid, k) {
   const g = buildGroups().find(x => x.root === root), m = media[mid]; if (!g || !m) return;
-  const before = g.cat, n = epsOut(m);
+  const before = g.cat, n = epsOut(m), had = seenOfMid(mid);
   try {
     if (k <= 0) await saveEntry(mid, { status: 'PLANNING', progress: 0 });
     else if (k >= n && m.status !== 'RELEASING') await saveEntry(mid, seenPatch(m));
     else await saveEntry(mid, { status: 'CURRENT', progress: k });
   } catch { return; }
+  logEps(mid, seenOfMid(mid) - had);
   render(); drawDetail();
   const after = buildGroups().find(x => x.root === root)?.cat;
   if (after && after !== before) toast(`Rangé dans « ${CAT[after].l} »`);
@@ -381,8 +413,8 @@ async function toggleSeason(root, mid, on) {
   const before = g.cat, todo = on ? seasonsUpTo(g.seasons, mid).filter(s => !s.seen) : [];
   for (const s of todo) { const b = $('detail').querySelector(`input[type=checkbox][data-mid="${s.m.id}"]`); if (b) b.checked = true; }   // shown at once, saved one by one
   try {
-    if (on) for (const s of todo) await saveEntry(s.m.id, seenPatch(s.m));
-    else await saveEntry(mid, { status: 'PLANNING', progress: 0 });
+    if (on) for (const s of todo) { const had = seenOfMid(s.m.id); await saveEntry(s.m.id, seenPatch(s.m)); logEps(s.m.id, seenOfMid(s.m.id) - had); }
+    else { const had = seenOfMid(mid); await saveEntry(mid, { status: 'PLANNING', progress: 0 }); logEps(mid, -had); }
   } catch { drawDetail(); return; }
   render(); drawDetail();
   const after = buildGroups().find(x => x.root === root)?.cat, moved = after && after !== before ? `rangé dans « ${CAT[after].l} »` : '';
@@ -649,10 +681,10 @@ function drawDetail() {
         <dt>Catégorie</dt><dd>${esc(g.genres.join(', ') || 'Inconnue')}</dd>
       </dl>
       <p class="legend">La frise sous l'affiche : barre pleine, saison vue ; remplie en partie, saison commencée ; vide, pas encore vue ; en tirets, annoncée ; en pointillés, suite probable mais pas encore annoncée.</p>`)}
-    ${bg ? sec('where', 'Où regarder', bg.o.length ? bg.o.map(x => x.n).join(', ') : 'Pas en streaming en Belgique', bg.o.length
-      ? `<div class="where">${bg.o.map(x => `<a class="${x.k === 'crunchyroll' ? 'cr' : ''}" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n)}<span>Disponible en Belgique</span></a>`).join('')}</div>
-      <p class="muted" style="margin:8px 0 0">D'après JustWatch, pour la Belgique. La VF et les sous-titres dépendent de la plateforme : vérifie sur la page de l'animé.</p>`
-      : `<p class="muted" style="margin:0">D'après JustWatch, cet animé n'est sur aucune plateforme de streaming en Belgique pour l'instant.</p><div class="where" style="margin-top:8px"><a class="cr" href="https://www.crunchyroll.com/search?q=${encodeURIComponent(g.title)}" target="_blank" rel="noopener">Crunchyroll<span>Chercher quand même</span></a></div>`)
+    ${bg ? sec('where', 'Où regarder', bg.o.length ? bg.o.map(x => x.n).join(', ') : 'Pas en streaming ' + inLand(), bg.o.length
+      ? `<div class="where">${bg.o.map(x => `<a class="${x.k === 'crunchyroll' ? 'cr' : ''}" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n)}<span>Disponible ${inLand()}</span></a>`).join('')}</div>
+      <p class="muted" style="margin:8px 0 0">D'après JustWatch, pour ${ofLand()}. La VF et les sous-titres dépendent de la plateforme : vérifie sur la page de l'animé.</p>`
+      : `<p class="muted" style="margin:0">D'après JustWatch, cet animé n'est sur aucune plateforme de streaming ${inLand()} pour l'instant.</p><div class="where" style="margin-top:8px"><a class="cr" href="https://www.crunchyroll.com/search?q=${encodeURIComponent(g.title)}" target="_blank" rel="noopener">Crunchyroll<span>Chercher quand même</span></a></div>`)
     : sec('where', 'Où regarder', where.some(w => !w.search) ? where.filter(w => !w.search).map(w => w.site).join(', ') : 'Chercher sur Crunchyroll', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${w.search ? 'Pas trouvé dans les infos d’AniList : chercher sur Crunchyroll' : esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
       <p class="muted" style="margin:8px 0 0">La VF et les sous-titres dépendent de la plateforme et de ton pays : vérifie sur la page de l'animé.</p>` : '<p class="muted" style="margin:0">Aucune plateforme de streaming connue pour cet animé.</p>')}
     ${sec('notes', 'Mes notes', (entries[noteMid]?.notes || '').split('\n')[0] || 'Aucune note', `<textarea id="dNotes" data-mid="${noteMid}" aria-label="Mes notes" placeholder="Où j'en suis, mon avis…"></textarea>`)}
@@ -1081,7 +1113,7 @@ const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && aniBE(r).leng
 const recPlats = r => { const b = beOf(r.id), xs = b ? b.o.map(x => x.n) : [...new Set(aniBE(r))]; return xs.sort((a, c) => /crunchyroll/i.test(c) - /crunchyroll/i.test(a)); };
 const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.length > 0) && (!recDub.size || [...recDub].some(k => dubs[r.id]?.[k]));
 // Before showing the proposals: check them in Belgium (on Crunchyroll there, and their summary in French).
-const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est dispo en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
+const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait(`Je vérifie ce qui est dispo ${inLand()}…`)}</div>`; await beLook(xs.map(recItem)); };
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
 const dubFirst = async (lists, mine) => { if (!recDub.size) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
 $('recDub').addEventListener('change', e => { e.target.checked ? recDub.add(e.target.value) : recDub.delete(e.target.value); menuLabels(); recAgain(); });
@@ -1138,7 +1170,7 @@ $('recBtn').addEventListener('click', async () => {
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
       setTimeout(fillLangs);
-      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé en Belgique ${recGenre.size > 1 ? 'avec tous ces genres' : 'dans ce genre'}${recDub.size ? ' et ce doublage' : ''} pour l'instant : ${recGenre.size + recDub.size > 1 ? 'décoche un filtre' : 'essaie un autre genre'}.</p>`;
+      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé ${inLand()} ${recGenre.size > 1 ? 'avec tous ces genres' : 'dans ce genre'}${recDub.size ? ' et ce doublage' : ''} pour l'instant : ${recGenre.size + recDub.size > 1 ? 'décoche un filtre' : 'essaie un autre genre'}.</p>`;
       return;
     }
     // Shelves, like Crunchyroll: ideas from what fans of your anime liked, then themes of the moment.
@@ -1451,6 +1483,7 @@ const miniShelf = (t, sub, xs) => xs.length ? `<section class="shelf"><div class
 function drawMe() {
   if (filter !== 'me') return;
   const gs = buildGroups(), started = gs.filter(g => g.cat !== 'todo');
+  $('yrBox').hidden = !started.length; $('yrGo').textContent = `Voir mon bilan ${yearNow()}`;
   if (!started.length) { $('meOut').innerHTML = '<p class="muted">Coche tes premiers épisodes : tes statistiques arriveront ici.</p>'; return; }
   let eps = 0, min = 0; const gen = {}, per = [];
   for (const g of started) {
@@ -1585,12 +1618,170 @@ async function peek(id) {
     await Promise.all([beLook([recItem(r)]).catch(() => {}), loadDubs([id]).catch(() => {})]);
     if (my !== peekN) return;
     const ps = beOf(id) || aniBE(r).length ? recPlats(r) : [], ok = cmp?.added.has(id), en = plainText(r.description); let txt = beOf(id)?.fr || trDone['m' + id] || '';
-    $('peBody').innerHTML = head(`<div class="tags">${ps.map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('') || '<span class="muted">Pas en streaming en Belgique</span>'}</div>${langBox([id], ps.length ? subsOf(ps) : '')}`)
+    $('peBody').innerHTML = head(`<div class="tags">${ps.map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('') || `<span class="muted">Pas en streaming ${inLand()}</span>`}</div>${langBox([id], ps.length ? subsOf(ps) : '')}`)
       + `<p id="peSum">${txt ? esc(txt) : en ? 'Traduction du résumé…' : 'Pas de résumé.'}</p><div class="row"><button class="btn main" type="button" data-cadd="${id}" ${ok ? 'disabled' : ''}>${ok ? 'Ajouté' : '+ À regarder'}</button>${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, m.title)}</div>`;
     if (!txt && en) { try { txt = await toFrench('m' + id, en); } catch { txt = en; } if (my === peekN) $('peSum').textContent = txt; }
   } catch (err) { if (my === peekN) $('peBody').innerHTML = head('') + `<p class="warn">${esc(errText(err))}</p>`; }
 }
 $('peek').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; if (t.dataset.close != null) shut($('peek')); else if (t.dataset.cadd) addTheirs(+t.dataset.cadd); });
+
+/* ---------- the country, in « Moi » ---------- */
+drawLand();
+$('land').addEventListener('change', e => { setLand(e.target.value); toast(`Plateformes : ${LANDS[land][0]}`); });
+$('landGo').addEventListener('click', () => { filter = 'me'; render(); $('land').scrollIntoView({ block: 'center' }); $('land').focus({ preventScroll: true }); });
+
+/* ---------- the first launch: country, anime already seen, sync ---------- */
+let he = null;   // { i: screen, seen: ids chosen, xs: anime proposed }
+$('helloGo').addEventListener('click', openHello);
+function openHello() { LS.set('ma.hello', true); he = { i: 0, seen: new Set(), xs: null }; drawHello(); openSheet($('hello')); }
+const helloBack = () => { if (!he?.i || he.busy) return false; he.i--; drawHello(); return true; };
+const heDots = () => `<p class="he-n">Étape ${he.i + 1} sur 3</p>`;
+function drawHello() {
+  const b = $('heBody'), top = (h, p) => `<div class="he-t">${he.i ? '' : document.querySelector('.brand .logo').outerHTML}<h2 id="heT" tabindex="-1">${h}</h2><p>${p}</p></div>`;
+  const foot = (main, side) => `<div class="he-f">${heDots()}<div class="row">${side}${main}</div></div>`;
+  if (he.i === 0) b.innerHTML = top('Bienvenue dans Yume', 'Garde le fil de tes animés : ce que tu as vu, ce qui arrive, et où le regarder.')
+    + `<div class="he-b"><h3 id="heL">Tu regardes depuis quel pays ?</h3><div class="he-c" role="radiogroup" aria-labelledby="heL">${Object.entries(LANDS).map(([k, v]) => `<button type="button" class="chip" role="radio" aria-pressed="${k === land}" aria-checked="${k === land}" data-land="${k}">${v[0]}</button>`).join('')}</div></div>`
+    + foot('<button class="btn main" type="button" data-he="next">Continuer</button>', `<button class="btn ghost" type="button" data-he="${token ? 'end' : 'login'}">${token ? 'Fermer' : "J'ai déjà un compte AniList"}</button>`);
+  else if (he.i === 1) {
+    b.innerHTML = top('Lesquels as-tu vus ?', 'Touche ceux que tu connais déjà. Toutes les saisons sorties seront cochées ; tu pourras corriger dans leur fiche.')
+      + `<div class="he-b" id="heGrid">${he.xs ? helloGrid() : wait('Je cherche les plus connus…')}</div>` + foot('<button class="btn main" type="button" data-he="add"></button>', '');
+    helloCount(); if (!he.xs) helloLoad();
+  } else b.innerHTML = top(he.n ? `${he.n} animé${he.n > 1 ? 's' : ''} dans ta liste` : 'C\'est prêt', 'Avec le bouton « + », ajoute les autres un par un ou colle toute une liste.')
+    + (token ? '' : `<div class="he-b"><h3>Tu as un téléphone et un PC ?</h3><p>Un compte AniList gratuit garde ta liste en lieu sûr et la même partout. Sans compte, elle reste sur cet appareil.</p></div>`)
+    + foot(token ? '<button class="btn main" type="button" data-he="end">Ouvrir Yume</button>' : '<button class="btn main" type="button" data-he="login">Synchroniser</button>', token ? '' : '<button class="btn ghost" type="button" data-he="end">Plus tard</button>');
+  $('hello').scrollTop = 0; if ($('hello').open) $('heT').focus({ preventScroll: true });
+}
+const helloGrid = () => he.xs.length ? `<div class="he-g">${he.xs.map(m => `<button type="button" data-hs="${m.id}" aria-pressed="${he.seen.has(m.id)}"><span class="poster" style="--pc:${esc(m.color || '#2b3a5e')}"><img src="${esc(m.cover)}" alt="" loading="lazy">${CHECK}</span><b>${esc(short(m.title))}</b></button>`).join('')}</div>` : '<p class="muted">Tous les plus connus sont déjà dans ta liste.</p>';
+function helloCount() { const t = $('heBody').querySelector('[data-he=add]'), n = he.seen.size; if (t) t.textContent = n ? `Ajouter ${n > 1 ? `les ${n}` : 'cet animé'}` : 'Passer'; }
+async function helloLoad() {
+  const my = he;
+  try {
+    const d = await gql(`{a:Page(perPage:50){media(type:ANIME,isAdult:false,format_in:[TV,MOVIE],sort:POPULARITY_DESC){${CMP_F}}} b:Page(page:2,perPage:50){media(type:ANIME,isAdult:false,format_in:[TV,MOVIE],sort:POPULARITY_DESC){${CMP_F}}}}`), mine = inList();
+    my.xs = [...d.a.media, ...d.b.media].filter(m => !isSequel(m) && !mine.has(m.id)).slice(0, 36).map(m => { const x = slim(m); return { id: x.id, title: x.title, cover: x.cover, color: x.color }; });
+    if (he === my && he.i === 1) $('heGrid').innerHTML = helloGrid();
+  } catch (err) { if (he === my && he.i === 1) $('heGrid').innerHTML = `<p class="warn">${esc(errText(err))}</p>`; }
+}
+$('hello').addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t || he.busy) return;
+  if (t.dataset.land) {
+    setLand(t.dataset.land);
+    for (const x of $('heBody').querySelectorAll('[data-land]')) { x.setAttribute('aria-pressed', x === t); x.setAttribute('aria-checked', x === t); }
+  } else if (t.dataset.hs) { const id = +t.dataset.hs; if (!he.seen.delete(id)) he.seen.add(id); t.setAttribute('aria-pressed', he.seen.has(id)); helloCount(); }
+  else if (t.dataset.he === 'next') { LS.set('ma.land', land); he.i = 1; drawHello(); }
+  else if (t.dataset.he === 'end') shut($('hello'));
+  else if (t.dataset.he === 'login') { LS.set('ma.land', land); if (direct()) { t.disabled = true; location.href = authUrl(); } else { shut($('hello')); setTimeout(() => { drawAccount(); openSheet($('account')); }, 260); } }
+  else if (t.dataset.he === 'add') {
+    const ids = [...he.seen], had = buildGroups().length;
+    if (ids.length) {
+      he.busy = t.disabled = true; t.innerHTML = '<span class="spin"></span> Je cherche les saisons…';
+      try {
+        await expand(ids);   // every season of all of them at once: a few requests, whatever the number
+        for (const id of ids) { const ch = chainOf(id); await addFranchise(ch.map(m => m.id), ch.filter(m => m.status !== 'NOT_YET_RELEASED').map(m => m.id)); }
+      } catch (err) { he.busy = false; t.disabled = false; helloCount(); toast(errText(err)); return; }
+      he.busy = false; render();
+    }
+    he.n = buildGroups().length - had; he.xs = null; he.seen.clear(); he.i = 2; drawHello();
+  }
+});
+
+/* ---------- « Mon bilan »: the year in anime ---------- */
+// No date can be trusted for what was ticked when the list was first filled: the person says what they
+// watched this year. What came out this year, and what was ticked as they went, is chosen beforehand.
+const yearNow = () => { const d = new Date(); return d.getFullYear() - (d.getMonth() === 0 ? 1 : 0); };   // in January, still the year that ended
+let yr = null;   // { y, i: screen (0: the choice), xs: [{ g, on, n, max, film }], s: figures }
+$('yrGo').addEventListener('click', () => {
+  const y = yearNow(), kept = LS.get('ma.year', {})[y], log = eplog[y] || {};
+  const xs = buildGroups().map(g => {
+    const max = g.rel.reduce((t, s) => t + epsSeenOf(s), 0), auto = Math.min(max, g.rel.reduce((t, s) => t + Math.max(log[s.m.id] || 0, s.m.year === y ? epsSeenOf(s) : 0), 0));
+    const k = kept?.[g.root], n = Math.min(max, Math.max(k || 0, auto));
+    return { g, max, on: kept && g.root in kept ? k > 0 : n > 0, n: n || max, film: isFilm(g) };
+  }).filter(x => x.max).sort((a, b) => b.on - a.on || b.g.updated - a.g.updated);
+  yr = { y, i: 0, xs }; drawYear(); openSheet($('year'));
+});
+const yearBack = () => { if (!yr?.i) return false; yr.i--; drawYear(); return true; };
+const YEAR_END = 5;
+function yearSum() {
+  const xs = yr.xs.filter(x => x.on), gen = {}; let eps = 0, min = 0;
+  for (const x of xs) {
+    const all = x.g.rel.reduce((t, s) => t + minsOf(s.m, epsSeenOf(s)), 0), m = all / x.max * x.n; x.min = m;
+    if (!x.film) eps += x.n; min += m; for (const k of x.g.allGenres) gen[k] = (gen[k] || 0) + 1;
+  }
+  const noted = xs.filter(x => noteOf(x.g)).length >= Math.min(3, xs.length);
+  const top = xs.slice().sort((a, b) => (noted ? noteOf(b.g) - noteOf(a.g) : 0) || isFav(b.g) - isFav(a.g) || b.min - a.min).slice(0, 5);
+  return { xs, eps, min: Math.round(min), films: xs.filter(x => x.film).length, noted, top, long: xs.slice().sort((a, b) => b.min - a.min)[0], gen: Object.entries(gen).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr')).slice(0, 5) };
+}
+const yImg = (x, big) => `<span class="poster" style="--pc:${esc(x.g.color || '#2b3a5e')}">${x.g.cover ? `<img src="${esc(x.g.cover)}" alt="" ${big ? '' : 'loading="lazy"'}>` : ''}</span>`;
+const nAnime = n => `${n} animé${n > 1 ? 's' : ''}`;
+const partsOf = s => [nAnime(s.xs.length), s.eps ? `${nf(s.eps)} épisode${s.eps > 1 ? 's' : ''}` : '', s.films ? `${s.films} film${s.films > 1 ? 's' : ''}` : ''].filter(Boolean);
+function drawYear() {
+  const b = $('yrBody'), { y, i } = yr; $('year').classList.toggle('story', i > 0);
+  if (!i) {
+    b.innerHTML = `<div class="dh plain"><h2 id="yrT">Mon bilan ${y}</h2><p>Coche ce que tu as regardé en ${y}, et combien d'épisodes.</p><button class="x" type="button" data-close aria-label="Fermer">×</button></div>
+      <div class="db"><ul class="yr-l">${yr.xs.map((x, k) => `<li><label>${yImg(x)}<input type="checkbox" data-yk="${k}" ${x.on ? 'checked' : ''}><span><b>${esc(x.g.name)}</b><small>${x.film ? 'Film' : nEps(x.max) + ' vus'}</small></span></label>${x.film ? '' : `<span class="yr-n" ${x.on ? '' : 'hidden'}><input type="number" inputmode="numeric" min="1" max="${x.max}" value="${x.n}" data-yn="${k}" aria-label="Épisodes de ${esc(x.g.name)} vus en ${y}"><small>ép.</small></span>`}</li>`).join('')}</ul></div>
+      <div class="yr-go"><button class="btn main" type="button" data-yr="go"></button></div>`;
+    yearBtn(); return;
+  }
+  const s = yr.s, g0 = s.gen[0];
+  const page = i === 1 ? `<div class="yr-m" aria-hidden="true">${s.xs.slice(0, 6).map(x => yImg(x, 1)).join('')}</div><p class="yr-p">En ${y}, tu as passé</p><h2 id="yrT">${span2(s.min)}</h2><p class="yr-p">devant tes animés : ${esc(partsOf(s).join(', '))}.</p>`
+    : i === 2 ? `<p class="yr-p">Ton genre de l'année</p><h2 id="yrT">${esc(g0 ? g0[0] : 'Un peu de tout')}</h2><ul class="yr-g">${s.gen.map(([k, n]) => `<li><span>${esc(k)}</span><b>${n}</b><i aria-hidden="true"><u style="width:${100 * n / g0[1]}%"></u></i></li>`).join('')}</ul>`
+    : i === 3 ? `<div class="yr-b">${yImg(s.long, 1)}</div><p class="yr-p">Ton marathon</p><h2 id="yrT" class="sm">${esc(s.long.g.name)}</h2><p class="yr-p">${s.long.film ? '' : nEps(s.long.n) + ', '}${span2(Math.round(s.long.min))}</p>`
+    : i === 4 ? `<h2 id="yrT" class="sm">${s.noted ? 'Tes préférés' : 'Tes plus regardés'}</h2><ol class="yr-t">${s.top.map(x => `<li>${yImg(x, 1)}<b>${esc(x.g.name)}</b>${noteOf(x.g) ? `<span>${noteOf(x.g)}/20</span>` : ''}</li>`).join('')}</ol>`
+    : `<h2 id="yrT" class="vh">Ton bilan en image</h2><canvas id="yrC" width="1080" height="1920" role="img" aria-label="${esc(`Mon année ${y} : ${span2(s.min)}, ${partsOf(s).join(', ')}. ${s.top.map(x => x.g.name).join(', ')}`)}"></canvas><p class="yr-s" id="yrS"></p>`;
+  b.innerHTML = `<div class="yr-d" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div><button class="x" type="button" data-close aria-label="Fermer">×</button>
+    <div class="yr-pg">${page}</div><div class="yr-f"><button class="btn ghost" type="button" data-yr="back">Retour</button>${i < YEAR_END ? '<button class="btn main" type="button" data-yr="next">Suivant</button>' : ''}</div>`;
+  $('year').scrollTop = 0; (b.querySelector('[data-yr=next]') || b.querySelector('[data-yr=back]')).focus({ preventScroll: true });
+  if (i === YEAR_END) yearImage();
+}
+function yearBtn() { const n = yr.xs.filter(x => x.on).length, t = $('yrBody').querySelector('[data-yr=go]'); t.disabled = !n; t.textContent = n ? `Voir mon bilan (${nAnime(n)})` : 'Coche au moins un animé'; }
+$('year').addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset.yk) { const x = yr.xs[t.dataset.yk]; x.on = t.checked; const n = t.closest('li').querySelector('.yr-n'); if (n) n.hidden = !x.on; yearBtn(); }
+  else if (t.dataset.yn) { const x = yr.xs[t.dataset.yn]; x.n = Math.min(x.max, Math.max(1, Math.round(+t.value) || 1)); }
+});
+$('year').addEventListener('change', e => { if (e.target.dataset.yn) e.target.value = yr.xs[e.target.dataset.yn].n; });
+$('year').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t) return;
+  if (t.dataset.close != null) shut($('year'));
+  else if (t.dataset.yr === 'go') {
+    const all = LS.get('ma.year', {}); all[yr.y] = Object.fromEntries(yr.xs.map(x => [x.g.root, x.on ? x.n : 0])); LS.set('ma.year', all);
+    yr.s = yearSum(); yr.i = 1; drawYear();
+  } else if (t.dataset.yr === 'next') { yr.i++; drawYear(); } else if (t.dataset.yr === 'back') yearBack();
+  else if (t.id === 'yrShare') navigator.share({ files: [yr.file], title: `Mon année ${yr.y} en animés` }).catch(() => { });
+});
+// The picture to share, 1080 × 1920 like a story. Posters come from AniList's server, which allows it.
+const loadImg = u => new Promise(ok => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => ok(im); im.onerror = () => ok(null); im.src = u + (u.includes('?') ? '&' : '?') + 'yume'; });
+async function yearImage() {
+  const my = yr, s = yr.s, cv = $('yrC'), c = cv.getContext('2d'), SE = '"Shippori Mincho B1",Georgia,serif', SA = '"Zen Kaku Gothic New",system-ui,sans-serif';
+  const [ims] = await Promise.all([Promise.all(s.top.map(x => x.g.cover ? loadImg(x.g.cover) : null)), ...['800 90px ' + SE, '700 40px ' + SA, '400 40px ' + SA].map(f => document.fonts?.load(f).catch(() => { }))]);
+  if (yr !== my || !$('yrC')) return;
+  const text = (t, x, y, font, col, w) => { c.font = font; c.fillStyle = col; let u = t; if (w) while (c.measureText(u).width > w && u.length > 2) u = u.slice(0, -2).trimEnd() + '…'; c.fillText(u, x, y); };
+  const fitF = (t, size, w) => { do c.font = `800 ${size}px ${SE}`; while (c.measureText(t).width > w && (size -= 4) > 40); return c.font; };
+  const box = (im, x, y, w, h, r, col) => {
+    c.save(); c.beginPath(); c.roundRect(x, y, w, h, r); c.clip(); c.fillStyle = col || '#2b3a5e'; c.fillRect(x, y, w, h);
+    if (im) { const k = Math.max(w / im.width, h / im.height), a = im.width * k, b = im.height * k; c.drawImage(im, x + (w - a) / 2, y + (h - b) / 2, a, b); } c.restore();
+  };
+  const INK = '#F4EFE2', SOFT = '#A9BAD0', GOLD = '#E8B84A', L = 84, W = 912;
+  c.fillStyle = '#0F2747'; c.fillRect(0, 0, 1080, 1920);
+  text(`Mon année ${my.y} en animés`, L, 168, `800 60px ${SE}`, INK);
+  const t = span2(s.min); text(t, L, 330, fitF(t, 128, W), GOLD);
+  text(partsOf(s).join(', '), L, 402, `400 42px ${SA}`, SOFT, W);
+  // The first one large, the four others beside it, two by two.
+  const top = s.top, one = top.length < 2, bw = one ? W : 520, bh = 742, y0 = 470, sw = 184, sh = 363;
+  box(ims[0], L, y0, bw, bh, 22, top[0].g.color);
+  top.slice(1).forEach((x, k) => box(ims[k + 1], L + 536 + (k % 2) * (sw + 8), y0 + Math.floor(k / 2) * (sh + 16), sw, sh, 18, x.g.color));
+  text(s.noted ? 'Mes préférés' : 'Mes plus regardés', L, 1300, `700 38px ${SA}`, GOLD);
+  top.forEach((x, k) => { const n = noteOf(x.g), y = 1368 + k * 66; text(String(k + 1), L, y, `800 44px ${SE}`, SOFT); text(x.g.name, L + 56, y, `700 42px ${SA}`, INK, W - 56 - (n ? 150 : 0)); if (n) { c.textAlign = 'right'; text(`${n}/20`, L + W, y, `400 40px ${SA}`, SOFT); c.textAlign = 'left'; } });
+  if (s.gen[0]) text(`Genre de l'année : ${s.gen[0][0]}`, L, 1764, `400 42px ${SA}`, INK, 640);
+  c.font = `800 48px ${SE}`; const yx = L + W - c.measureText('Yume').width;
+  c.save(); c.translate(yx - 84, 1696); c.scale(0.92, 0.92); c.fillStyle = GOLD; c.fill(new Path2D('M32 22 Q28 20 28 25 L28 71 Q28 76 32 74 L74 51 Q78 48 74 45 Z')); c.restore();
+  text('Yume', yx, 1756, `800 48px ${SE}`, INK);
+  const blob = await new Promise(ok => { try { cv.toBlob(ok, 'image/png'); } catch { ok(null); } }); if (yr !== my || !$('yrS')) return;
+  const name = `Yume ${my.y}.png`, app = window.Capacitor?.isNativePlatform?.(); if (blob) my.file = new File([blob], name, { type: 'image/png' });
+  const can = blob && !app && navigator.canShare?.({ files: [my.file] });
+  if (my.url) URL.revokeObjectURL(my.url); my.url = blob ? URL.createObjectURL(blob) : '';
+  $('yrS').textContent = app || !blob ? "Fais une capture d'écran pour la partager." : '';
+  if (blob && !app) $('yrBody').querySelector('.yr-f').insertAdjacentHTML('beforeend', `<a class="btn ${can ? 'ghost' : 'main'}" href="${my.url}" download="${name}">Enregistrer</a>${can ? '<button class="btn main" type="button" id="yrShare">Partager</button>' : ''}`);
+}
 
 /* ---------- theme: colour and light / dark ---------- */
 // « Selon l'animé » takes the colour of the anime at the top (AniList gives one per poster), like Spotify.
@@ -1705,7 +1896,7 @@ $('account').addEventListener('click', async e => {
 // back gesture — a swipe from the left or right edge — closes it instead of leaving the app.
 let depth = 0, ignorePop = false, pickedStep = false;
 if (history.state?.sheet) history.replaceState(null, '');   // a reload leaves no sheet open
-const SHEETS = () => [$('trailer'), $('detail'), $('peek'), $('pick'), $('add'), $('account'), $('theme')];
+const SHEETS = () => [$('trailer'), $('detail'), $('peek'), $('pick'), $('add'), $('account'), $('theme'), $('year'), $('hello')];
 function openSheet(d) {
   if (d.open) return;
   d.classList.remove('closing'); d.style.transform = '';
@@ -1729,6 +1920,8 @@ addEventListener('popstate', () => {
   depth = Math.max(0, depth - 1);
   const d = SHEETS().find(x => x.open); if (!d) return;
   if (d.id === 'add' && pickedStep) { pickedStep = false; picked = null; drawCands($('oneTitle').value.trim()); return; }
+  const prev = d.id === 'hello' ? helloBack : d.id === 'year' ? yearBack : null;   // one screen back, the sheet stays
+  if (prev?.()) { history.pushState({ sheet: d.id }, ''); depth++; return; }
   shut(d);
 });
 // On a phone, pull a sheet down from its top to close it.
@@ -1786,7 +1979,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-account]')) { drawAccount(); openSheet($('account')); }
 });
 $('trailer').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('trailer')); });
-for (const d of [$('add'), $('detail'), $('account'), $('pick'), $('peek'), $('trailer')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
+for (const d of [$('add'), $('detail'), $('account'), $('pick'), $('peek'), $('trailer'), $('year')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
 $('add').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('add')); });
 function openAdd(which) { setTab(which === 'many'); openSheet($('add')); (which === 'many' ? $('manyText') : $('oneTitle')).focus(); }
 function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tabMany').setAttribute('aria-selected', many); $('paneOne').hidden = many; $('paneMany').hidden = !many; }
@@ -1808,7 +2001,10 @@ const back = new URLSearchParams(location.hash.slice(1)).get('access_token');
 if (back) {
   history.replaceState(null, '', location.pathname + location.search);
   render(); connect(back).catch(err => { syncErr = err.code === 'auth' ? 'AniList a refusé la connexion : touche ici pour réessayer.' : errText(err); setSync(); toast(syncErr); });
-} else { render(); pull(true); }
+} else {
+  render(); pull(true);
+  if (!token && !Object.keys(entries).length && !LS.get('ma.hello', false)) openHello();   // the very first time
+}
 /* ---------- updates ---------- */
 { const v = VERSION.match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/);
   if (v) $('ver').textContent = 'Version du ' + new Date(Date.UTC(+v[1], v[2] - 1, +v[3], +v[4], +v[5])).toLocaleString('fr-BE', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(':', ' h ') + '.'; }

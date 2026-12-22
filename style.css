@@ -557,3 +557,78 @@ body.page .ctabs.tabs{display:grid}
 .pe .tags{margin-bottom:10px}
 #peSum{margin:0;line-height:1.6}
 @media(max-width:600px){.cgrid{grid-template-columns:repeat(3,1fr);gap:16px 10px}.cat.cmp .cat-h small{display:block}}
+
+/* settings, in « Moi » */
+.set{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 0;border-top:1px solid var(--line);max-width:640px}
+.set b,.set .muted{display:block}.set .muted{font-size:14px;line-height:1.45}
+.set select,.set .btn{flex:none}
+footer .more{padding:0;min-height:0;font-size:inherit}
+
+/* first launch */
+#hello{width:min(720px,calc(100vw - 24px))}
+#heBody{display:grid;grid-template-rows:auto 1fr auto;min-height:min(560px,calc(100dvh - 24px))}
+.he-t{padding:34px 28px 26px;background:#0F2747;color:#F4EFE2}
+.he-t .logo{display:block;width:68px;height:68px;margin:0 0 20px}
+.he-t h2{font-size:clamp(28px,6vw,38px);outline:0;text-wrap:balance}
+.he-t p{margin:12px 0 0;max-width:46ch;color:#C6D2E3}
+.he-b{padding:26px 28px}.he-b h3{font-size:20px;margin-bottom:14px}.he-b p{margin:0;max-width:52ch}
+.he-c{display:flex;flex-wrap:wrap;gap:10px}
+.he-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:16px 12px}
+.he-g button{display:block;padding:0;border:0;background:none;text-align:start;border-radius:8px}
+.he-g b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:6px;font-size:14px;line-height:1.3}
+.he-g .poster{display:block}.he-g .poster::after{display:none}
+.he-g .poster svg{position:absolute;right:6px;top:6px;z-index:1;width:30px;height:30px;padding:6px;border-radius:50%;background:var(--shu);color:var(--on-shu);fill:none;stroke:currentColor;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round;opacity:0}
+.he-g [aria-pressed=true] .poster{box-shadow:0 0 0 3px var(--shu)}
+.he-g [aria-pressed=true] .poster svg{opacity:1}
+.he-f{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 16px;padding:14px 28px calc(18px + var(--safe-b));background:var(--bg);border-top:1px solid var(--line)}
+.he-n{margin:0;font-size:14px;color:var(--soft)}
+
+/* the year in anime */
+.yr-box{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin:0 0 28px;padding:20px 22px;border-radius:12px;background:#0F2747;color:#F4EFE2}
+.yr-box h3{font-size:22px}.yr-box p{margin:6px 0 0;color:#C6D2E3;max-width:44ch}
+.yr-box .btn{background:#E8B84A;border-color:#E8B84A;color:#1d1404}
+:root:not([data-theme=light]) .yr-box{background:#17355E}
+.yr-l{list-style:none;margin:0;padding:0}
+.yr-l li{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:9px 0}
+.yr-l label{flex:1;display:grid;grid-template-columns:44px 24px 1fr;gap:12px;align-items:center;cursor:pointer}
+.yr-l .poster{border-radius:5px}.yr-l .poster::after{display:none}
+.yr-l input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:var(--shu)}
+.yr-l b{display:block;line-height:1.3}.yr-l small{color:var(--soft);font-size:14px}
+.yr-n{flex:none;display:flex;align-items:center;gap:6px}
+.yr-n input{width:74px;min-height:44px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--paper);text-align:end;font-variant-numeric:tabular-nums;font-size:16px}
+.yr-go{position:sticky;bottom:0;padding:12px 22px calc(16px + var(--safe-b));background:var(--bg);border-top:1px solid var(--line)}.yr-go .btn{width:100%}
+#year.story{background:#0F2747;color:#F4EFE2;width:min(480px,calc(100vw - 24px))}
+#year.story .dh{display:none}
+#year.story #yrBody{position:relative;display:grid;grid-template-rows:auto 1fr auto;min-height:min(780px,calc(100dvh - 24px))}
+#year.story .x{position:absolute;right:12px;top:22px;z-index:2}
+.yr-d{display:flex;gap:5px;padding:12px 16px 0}.yr-d i{flex:1;height:4px;border-radius:2px;background:#ffffff38}.yr-d .on{background:#E8B84A}
+.yr-pg{padding:58px 26px 20px;display:flex;flex-direction:column;justify-content:center}
+#year.story h2{color:#E8B84A;font-size:clamp(42px,12.5vw,62px);line-height:1.08;margin:6px 0 14px;overflow-wrap:anywhere;text-wrap:balance}
+#year.story h2.sm{font-size:clamp(30px,8.4vw,40px)}
+.yr-p{margin:0;font-size:20px;line-height:1.45;color:#DCE4F0}
+.yr-m{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:28px}
+.story .poster{display:block}.story .poster::after{display:none}
+.yr-m .poster{aspect-ratio:1}
+.yr-b{width:min(210px,52vw,30dvh);margin-bottom:26px}
+.yr-g,.yr-t{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:18px}
+.yr-g li{display:grid;grid-template-columns:1fr auto;font-size:18px}
+.yr-g i{grid-column:1/-1;height:10px;margin-top:5px;border-radius:5px;background:#ffffff1f;overflow:hidden}
+.yr-g u{display:block;height:100%;border-radius:5px;background:#E8B84A}
+.yr-t{gap:12px;counter-reset:t}
+.yr-t li{display:grid;grid-template-columns:26px 56px 1fr auto;align-items:center;gap:12px;font-size:18px;line-height:1.3;counter-increment:t}
+.yr-t li::before{content:counter(t);font:800 26px/1 var(--serif);color:#E8B84A}
+.yr-t .poster{border-radius:6px}.yr-t span:last-child:not(.poster){color:#A9BAD0}
+#yrC{display:block;width:auto;max-width:100%;height:auto;max-height:calc(100dvh - 215px);margin:0 auto;border-radius:12px;box-shadow:0 0 0 1px #ffffff2e}
+.yr-s{margin:10px 0 0;text-align:center;color:#C6D2E3}.yr-s:empty{display:none}
+.yr-f{display:flex;gap:10px;padding:10px 22px calc(20px + var(--safe-b))}
+.yr-f .btn{flex:1;padding:0 10px}
+.yr-f .btn.ghost{border-color:#ffffff4d}
+.yr-f .btn.main{background:#E8B84A;border-color:#E8B84A;color:#1d1404}
+@media(max-width:600px){
+  #hello,#year.story{width:100vw;max-height:100dvh;height:100dvh;border-radius:0}
+  #heBody,#year.story #yrBody{min-height:100%}
+  #hello .he-t{padding:calc(30px + var(--safe-t)) 20px 22px}.he-b{padding:22px 20px}.he-f{padding-inline:20px}
+  .he-f .row{width:100%;flex-wrap:nowrap}.he-f .btn{flex:1;padding:6px 10px;line-height:1.2}
+  .yr-d{padding-top:calc(12px + var(--safe-t))}#year.story .x{top:calc(22px + var(--safe-t))}
+  .yr-pg{padding-inline:20px}.yr-box .btn{width:100%}
+}

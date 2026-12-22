@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261222210101">
+<link rel="stylesheet" href="style.css?v=20261222220459">
 </head>
 <body>
 <header>
@@ -55,7 +55,7 @@
 <section class="recs">
   <div class="wrap">
     <h2>À découvrir</h2>
-    <p class="lead">Des idées dispo en Belgique (Crunchyroll, Netflix, ADN…), rangées par thème d'après ce que tu regardes. Touche un résumé pour le lire en entier, ou choisis un ou plusieurs genres.</p>
+    <p class="lead">Des idées dispo <span data-in>en Belgique</span> (Crunchyroll, Netflix…), rangées par thème d'après ce que tu regardes. Touche un résumé pour le lire en entier, ou choisis un ou plusieurs genres.</p>
     <div class="chips" id="recGenres" role="group" aria-label="Genre des propositions"></div>
     <div class="recf"><details class="ms" id="recDub"><summary><span data-l="Doublage">Doublage</span><span class="chev" aria-hidden="true"></span></summary><div class="ms-p one" role="group" aria-label="Doublage"><label class="ck"><input type="checkbox" data-rd value="f"><span>VF (français)</span></label><label class="ck"><input type="checkbox" data-rd value="e"><span>VA (anglais)</span></label></div></details></div>
     <button class="btn main" id="recBtn" type="button">Me proposer des animés</button>
@@ -75,6 +75,7 @@
 <section class="pg" id="mePage">
   <div class="wrap">
     <h2 class="pt">Moi</h2>
+    <div class="yr-box" id="yrBox" hidden><div><h3>Ton année en animés</h3><p>Tes heures, tes genres et ton top 5, avec une image à partager.</p></div><button class="btn" type="button" id="yrGo"></button></div>
     <div id="meOut"></div>
     <h2 class="sub">Comparer avec un pote</h2>
     <form id="frForm" class="row">
@@ -82,11 +83,14 @@
       <button class="btn main" type="submit" id="frGo">Comparer</button>
     </form>
     <div id="frOut"></div>
+    <h2 class="sub">Réglages</h2>
+    <div class="set"><label for="land"><b>Mon pays</b><span class="muted">Pour montrer les plateformes où l'animé est vraiment dispo.</span></label><select id="land"></select></div>
+    <div class="set"><div><b>L'accueil</b><span class="muted">Les trois écrans du premier lancement.</span></div><button class="btn ghost sm" type="button" id="helloGo">Revoir</button></div>
   </div>
 </section>
 
 <footer class="wrap">
-  <p>Affiches et saisons viennent d'AniList. Les plateformes et les résumés en français viennent de JustWatch, pour la Belgique.</p>
+  <p>Affiches et saisons viennent d'AniList. Les plateformes et les résumés en français viennent de JustWatch, pour <span data-of>la Belgique</span>. <button class="more" type="button" id="landGo">Changer de pays</button></p>
   <p id="ver"></p>
 </footer>
 
@@ -155,6 +159,10 @@
   <div class="db" id="peBody"></div>
 </dialog>
 
+<dialog id="hello" aria-labelledby="heT"><div id="heBody"></div></dialog>
+
+<dialog id="year" aria-labelledby="yrT"><div id="yrBody"></div></dialog>
+
 <dialog id="trailer" aria-labelledby="trTitle">
   <div class="dh plain">
     <h2 id="trTitle"></h2>
@@ -181,6 +189,6 @@
   <button type="button" data-page data-f="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Moi</button>
 </nav>
 <div id="toast" role="status"></div>
-<script src="app.js?v=20261222210101"></script>
+<script src="app.js?v=20261222220459"></script>
 </body>
 </html>
