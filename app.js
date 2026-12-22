@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222203709';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222203914';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -441,13 +441,16 @@ function logout(expired) {
 }
 
 /* ---------- board ---------- */
+// The boxes ticked in the filters. An anime must match every one of them: « VF » and « VA » shows those that have both.
+const F = { genre: new Set(), dub: new Set(), sub: new Set() };
+const nF = () => F.genre.size + F.dub.size + F.sub.size;
 function visible() {
   const q = $('q').value.trim().toLowerCase();
   let gs = buildGroups();
   if (q) gs = gs.filter(g => (g.title + ' ' + g.romaji).toLowerCase().includes(q));
-  const gf = $('genre').value; if (gf) gs = gs.filter(g => g.allGenres.includes(gf));
-  const df = $('dubF').value; if (df) gs = gs.filter(g => g.seasons.some(x => dubs[x.m.id]?.[df]));
-  const sf = $('subF').value; if (sf) gs = gs.filter(g => subsOf(platsOf(g)).toLowerCase().includes(sf === 'en' ? 'anglais' : 'français'));
+  for (const x of F.genre) gs = gs.filter(g => g.allGenres.includes(x));
+  for (const k of F.dub) gs = gs.filter(g => g.seasons.some(x => dubs[x.m.id]?.[k]));
+  for (const w of F.sub) gs = gs.filter(g => subsOf(platsOf(g)).toLowerCase().includes(w));
   const so = $('sort').value;
   gs.sort(so === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : so === 'note' ? (a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated : (a, b) => b.updated - a.updated);
   return gs;
@@ -499,7 +502,7 @@ async function fillLangs() {
     n = await loadDubs([...shown, ...buildGroups().flatMap(g => g.seasons.map(x => x.m.id))]);
   } catch { /* no line this time; it is asked again next time */ }
   finally { dubBusy = false; }
-  if (n && $('dubF').value) render();
+  if (n && F.dub.size) render();
 }
 // The platforms under the poster: those of Belgium when JustWatch knows the anime, else Crunchyroll from AniList.
 function platTags(g) {
@@ -529,16 +532,19 @@ document.addEventListener('toggle', e => {
   if (d.open) catShut.delete(d.dataset.cat); else catShut.add(d.dataset.cat);
   LS.set('ma.catShut', [...catShut]);
 }, true);
+let genreHtml = '';
 function render() {
   const all = buildGroups(), cnt = Object.fromEntries(CATS.map(c => [c.k, 0]));
   for (const g of all) cnt[g.cat]++;
   drawRecGenres();
   // Genre filter of the list: the genres found in it, the most frequent first.
-  { const sel = $('genre'), cur = sel.value, n = {};
-    for (const g of all) for (const x of g.allGenres) n[x] = (n[x] || 0) + 1;
-    const opts = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
-    sel.innerHTML = `<option value="">Tous les genres</option>` + opts.map(([x, k]) => `<option value="${esc(x)}">${esc(x)} (${k})</option>`).join('');
-    sel.value = n[cur] ? cur : ''; sel.hidden = !opts.length; }
+  { const n = {}; for (const g of all) for (const x of g.allGenres) n[x] = (n[x] || 0) + 1;
+    for (const x of F.genre) if (!n[x]) F.genre.delete(x);
+    const html = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr')).map(([x, k]) => `<label class="ck"><input type="checkbox" data-flt="genre" value="${esc(x)}"><span>${esc(x)} <small>${k}</small></span></label>`).join('');
+    if (html !== genreHtml) $('genreP').innerHTML = genreHtml = html;   // drawn again only when it changes: the box just ticked keeps the focus
+    $('genre').hidden = !html; $('genreL').textContent = F.genre.size ? [...F.genre].join(', ') : 'Genres'; $('genre').classList.toggle('on', F.genre.size > 0);
+    for (const b of document.querySelectorAll('[data-flt]')) b.checked = F[b.dataset.flt].has(b.value);
+    $('fClear').hidden = !nF(); }
   // Totals over the whole list: seen = everything out is seen (Fini and À suivre), not seen = À regarder.
   const seenN = cnt.done + cnt.waiting, pl = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   $('totals').innerHTML = all.length ? `<b>${pl(all.length, 'animé', 'animés')}</b><span><i class="dot" style="--c:var(--c-done)"></i>${pl(seenN, 'vu', 'vus')}</span><span><i class="dot" style="--c:var(--c-watching)"></i>${cnt.watching} en cours</span><span><i class="dot" style="--c:var(--c-todo)"></i>${pl(cnt.todo, 'pas vu', 'pas vus')}</span>` : '';
@@ -551,7 +557,7 @@ function render() {
   for (const p of PAGES) document.body.classList.toggle(p, filter === p);
   document.body.classList.toggle('page', PAGES.has(filter)); document.body.classList.toggle('none', !all.length);
   for (const b of document.querySelectorAll('[data-page]')) b.setAttribute('aria-pressed', b.dataset.f === (PAGES.has(filter) ? filter : 'list'));
-  { const n = ['genre', 'dubF', 'subF'].filter(k => $(k).value).length; $('fN').textContent = n || ''; $('fN').hidden = !n; $('fBtn').setAttribute('aria-label', 'Filtres et tri' + (n ? `, ${n} actif${n > 1 ? 's' : ''}` : '')); }
+  { const n = nF(); $('fN').textContent = n || ''; $('fN').hidden = !n; $('fBtn').setAttribute('aria-label', 'Filtres et tri' + (n ? `, ${n} actif${n > 1 ? 's' : ''}` : '')); }
   if (!all.length) {
     $('board').innerHTML = syncing && token ? '<div class="empty"><div class="wait" style="justify-content:center"><span class="spin"></span> Chargement de ta liste…</div></div>'
       : `<div class="empty"><div class="strip"><span class="seg seen"></span><span class="seg seen"></span><span class="seg air"></span><span class="seg ann"></span></div>
@@ -567,7 +573,7 @@ function render() {
       // In « Tout » each category folds away (and stays folded), so the list stays short.
       if (filter === 'all') return `<details class="cat" data-cat="${c.k}" style="--c:var(--c-${c.k})" ${catShut.has(c.k) ? '' : 'open'}><summary class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><span class="chev" aria-hidden="true"></span><small>${c.d}</small></summary>${body}</details>`;
       return `<section class="cat" style="--c:var(--c-${c.k})"><div class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><small>${c.d}</small></div>${body}</section>`;
-    }).join('') || '<p class="empty muted">Aucun animé ne correspond à ta recherche.</p>';
+    }).join('') || `<p class="empty muted">Aucun animé ne correspond${nF() > 1 ? ' à tous ces filtres à la fois. Décoches-en un' : nF() ? ' à ce filtre' : ' à ta recherche'}.</p>`;
   }
   drawCal(); drawMe();
   setSync(); fillLangs(); fillBe();
@@ -1039,14 +1045,19 @@ function fitTaste(r, me) {
   return { s: 0.6 * sg + 0.4 * st, why, gs };
 }
 const REC = 'id trailer{id site} title{romaji english userPreferred} format seasonYear startDate{year month} coverImage{large color} isAdult popularity genres tags{name rank isMediaSpoiler isAdult} externalLinks{site} relations{edges{relationType node{type format status episodes title{romaji english} startDate{year month}}}}';
-let recGenre = '';   // '' : for you; else a genre in French
+const recGenre = new Set();   // empty: for you; else genres in French, all of them wanted
+// Ask for the proposals again. While a search is running, the next one waits for it.
+let recMore = false;
+const recAgain = () => { if ($('recBtn').disabled) recMore = true; else $('recBtn').click(); };
 function drawRecGenres() {
   const me = taste(), order = Object.values(GENRES).sort((a, b) => (me.g[b] || 0) - (me.g[a] || 0) || a.localeCompare(b, 'fr'));
-  $('recGenres').innerHTML = ['', ...order].map(k => `<button class="chip" type="button" data-rg="${esc(k)}" aria-pressed="${recGenre === k}">${k ? esc(k) : 'Pour toi'}</button>`).join('');
+  $('recGenres').innerHTML = ['', ...order].map(k => `<button class="chip" type="button" data-rg="${esc(k)}" aria-pressed="${k ? recGenre.has(k) : !recGenre.size}">${k ? esc(k) : 'Pour toi'}</button>`).join('');
 }
 $('recGenres').addEventListener('click', e => {
   const b = e.target.closest('[data-rg]'); if (!b) return;
-  recGenre = b.dataset.rg; drawRecGenres(); $('recBtn').click();
+  const k = b.dataset.rg, box = $('recGenres'), x = box.scrollLeft;
+  if (!k) recGenre.clear(); else if (!recGenre.delete(k)) recGenre.add(k);
+  drawRecGenres(); box.scrollLeft = x; box.querySelector(`[data-rg="${CSS.escape(k)}"]`)?.focus({ preventScroll: true }); recAgain();
 });
 // A card: the poster, the start of the summary (touch it to read more), and the button to add it.
 const recCard = r => {
@@ -1054,17 +1065,17 @@ const recCard = r => {
   const fr = beOf(r.id)?.fr || trDone['m' + r.id] || '', syn = fr || plainText(r.description).replace(/\s+/g, ' ');
   return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="${fr ? 'fr' : 'en'}" data-id="${r.id}" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${(() => { const ps = recPlats(r); return `<div class="tags">${ps.slice(0, 3).map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('')}</div>${langBox([r.id], subsOf(ps))}`; })()}<div class="ra"><button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button>${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, g.title, true)}</div></div>`;
 };
-let recDub = '';   // '' : every dub; 'f' : dubbed in French; 'e' : dubbed in English
+const recDub = new Set();   // empty: every dub; 'f': dubbed in French; 'e': dubbed in English; both: those that have both
 const aniBE = r => (r.externalLinks || []).filter(l => BE_SITES.test(/crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site)).map(l => /crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site);
 const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && aniBE(r).length > 0 && !isSequel(r);
 // Where a proposal can be watched in Belgium: JustWatch's platforms, else AniList's. Crunchyroll first.
 const recPlats = r => { const b = beOf(r.id), xs = b ? b.o.map(x => x.n) : [...new Set(aniBE(r))]; return xs.sort((a, c) => /crunchyroll/i.test(c) - /crunchyroll/i.test(a)); };
-const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.length > 0) && (!recDub || !!dubs[r.id]?.[recDub]);
+const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.length > 0) && [...recDub].every(k => dubs[r.id]?.[k]);
 // Before showing the proposals: check them in Belgium (on Crunchyroll there, and their summary in French).
 const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est dispo en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
-const dubFirst = async (lists, mine) => { if (!recDub) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
-$('recDub').addEventListener('change', e => { recDub = e.target.value; $('recBtn').click(); });
+const dubFirst = async (lists, mine) => { if (!recDub.size) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
+$('recDub').addEventListener('change', e => { e.target.checked ? recDub.add(e.target.value) : recDub.delete(e.target.value); recAgain(); });
 const REC_D = REC + ' description(asHtml:false)';
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 // AniList's seasons: winter is January to March, spring April to June, summer July to September, fall October to December.
@@ -1109,16 +1120,16 @@ $('recBtn').addEventListener('click', async () => {
   const base = [...recent, ...gs.filter(g => !recent.includes(g) && noteOf(g) >= 15).sort((a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated).slice(0, 4)];
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
   try {
-    if (recGenre) {
-      // A genre: its most popular anime on Crunchyroll, those closest to your taste first.
-      const en = Object.keys(GENRES).find(k => GENRES[k] === recGenre);
-      const d = await gql(`query($g:String){Page(perPage:50){media(type:ANIME,genre:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC_D}}}}`, { g: en });
+    if (recGenre.size) {
+      // Genres: the most popular anime that have them all, those closest to your taste first.
+      const en = Object.keys(GENRES).filter(k => recGenre.has(GENRES[k]));
+      const d = await gql(`query($g:[String]){Page(perPage:50){media(type:ANIME,genre_in:$g,isAdult:false,sort:POPULARITY_DESC,format_in:[TV,ONA,MOVIE]){${REC_D}}}}`, { g: en });
       await beFirst([d.Page.media], mine);
       await dubFirst([d.Page.media], mine);
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
       setTimeout(fillLangs);
-      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé en Belgique dans ce genre${recDub ? ' avec ce doublage' : ''} pour l'instant : essaie un autre genre.</p>`;
+      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé en Belgique ${recGenre.size > 1 ? 'avec tous ces genres' : 'dans ce genre'}${recDub.size ? ' et ce doublage' : ''} pour l'instant : ${recGenre.size + recDub.size > 1 ? 'décoche un filtre' : 'essaie un autre genre'}.</p>`;
       return;
     }
     // Shelves, like Crunchyroll: ideas from what fans of your anime liked, then themes of the moment.
@@ -1181,9 +1192,9 @@ $('recBtn').addEventListener('click', async () => {
       { t: 'Des films à voir', sub: 'Les films les mieux notés', items: films },
     ].filter(s => s?.items?.length);
     setTimeout(fillLangs);
-    $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : `<p class="muted" style="margin-top:16px">${recDub ? 'Rien trouvé avec ce doublage pour l\'instant : choisis « Doublage » pour tout voir.' : 'Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.'}</p>`;
+    $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : `<p class="muted" style="margin-top:16px">${recDub.size ? 'Rien trouvé avec ce doublage pour l\'instant : décoche-le pour tout voir.' : 'Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.'}</p>`;
   } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
-  finally { $('recBtn').disabled = false; }
+  finally { $('recBtn').disabled = false; if (recMore) { recMore = false; $('recBtn').click(); } }
 });
 for (const box of [$('recOut'), $('frOut')]) box.addEventListener('click', async e => {
   const syn = e.target.closest('.syn');
@@ -1694,7 +1705,12 @@ function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tab
 $('addBtn').addEventListener('click', () => openAdd('one'));
 $('tabOne').addEventListener('click', () => setTab(false)); $('tabMany').addEventListener('click', () => setTab(true));
 for (const b of [$('syncBtn'), $('syncLine')]) b.addEventListener('click', () => { drawAccount(); openSheet($('account')); });
-$('q').addEventListener('input', render); $('sort').addEventListener('change', render); $('genre').addEventListener('change', render); $('dubF').addEventListener('change', render); $('subF').addEventListener('change', render);
+$('q').addEventListener('input', render); $('sort').addEventListener('change', render); 
+document.querySelector('.bar2').addEventListener('change', e => { const k = e.target.dataset.flt; if (!k) return; e.target.checked ? F[k].add(e.target.value) : F[k].delete(e.target.value); render(); });
+$('fClear').addEventListener('click', () => { for (const k in F) F[k].clear(); render(); $('genre').querySelector('summary').focus(); });
+// The list of genres closes with a touch elsewhere, or Escape.
+document.addEventListener('click', e => { if ($('genre').open && !e.target.closest('#genre') && matchMedia('(min-width:601px)').matches) $('genre').open = false; });
+$('genre').addEventListener('keydown', e => { if (e.key === 'Escape' && $('genre').open) { $('genre').open = false; $('genre').querySelector('summary').focus(); } });
 // Stay in step with the other devices: on return to the app, and every 90 s while it is open.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && now() - lastPull > 20e3) pull(true); });
 setInterval(() => { if (document.visibilityState === 'visible' && token && !$('detail').open) pull(true); }, 90e3);

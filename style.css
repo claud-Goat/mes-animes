@@ -365,9 +365,11 @@ details.cat{margin:18px 0 26px}
   .acts #addBtn,.pages{display:none}
   .ib.lst{display:grid}
   body.page .ib.lst{display:none}
-  .bar2,.bar2 .search,.bar2 select{display:none}
+  .bar2,.bar2>*{display:none}
   body:is(.show-q,.show-f) .bar2{display:flex}
-  body.show-q .bar2 .search,body.show-f .bar2 select{display:block}
+  body.show-q .bar2 .search,body.show-f .bar2 select,body.show-f .ms:not([hidden]){display:block}
+  body.show-f .cks{display:flex}
+  body.show-f #fClear:not([hidden]){display:inline-block}
   .tabs{margin:16px -16px 0;padding-inline:16px}
   .cat-h{margin-bottom:12px}
   .cat-h small{display:none}
@@ -509,3 +511,26 @@ body.cal #calPage,body.me #mePage{display:block}
   .rb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 }
 @media(hover:hover) and (pointer:fine) and (min-width:601px){.chips{flex-wrap:wrap}}
+
+/* Filters: boxes to tick, several at once */
+.ck{display:inline-flex;align-items:center;gap:9px;min-height:44px;font-size:15px;font-weight:600;cursor:pointer}
+.ck input{width:20px;height:20px;margin:0;flex:none;accent-color:var(--shu);cursor:pointer}
+.ck small{font-size:13px;font-weight:400;color:var(--soft)}
+.cks{display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+.cks>b{font-size:14px;font-weight:600;color:var(--soft)}
+.bar2{gap:10px 22px}
+.bar2 select{flex:0 1 150px}
+.ms{position:relative}
+.ms summary{display:flex;align-items:center;gap:10px;min-height:46px;max-width:240px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--paper);font-size:16px;cursor:pointer;list-style:none}
+.ms summary::-webkit-details-marker{display:none}
+.ms summary>span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ms.on summary{border-color:var(--shu)}
+.ms-p{position:absolute;z-index:20;top:calc(100% + 6px);left:0;width:min(440px,80vw);max-height:60vh;overflow:auto;display:grid;grid-template-columns:1fr 1fr;gap:0 18px;padding:8px 16px;border:1px solid var(--line);border-radius:12px;background:var(--paper);box-shadow:0 12px 32px #0006}
+@media(max-width:600px){
+  .ms{flex:1 1 100%}
+  .ms summary{max-width:none}
+  .ms-p{position:static;width:auto;max-height:none;margin-top:8px;box-shadow:none}
+  .bar2 .cks{flex:1 1 100%}
+  .cks>b{min-width:84px}
+  .bar2 select{flex:1 1 40%}
+}
