@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222204422';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222204636';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -441,7 +441,8 @@ function logout(expired) {
 }
 
 /* ---------- board ---------- */
-// The boxes ticked in the filters. An anime must match every one of them: « VF » and « VA » shows those that have both.
+// The boxes ticked in the filters. Languages add up: « VF » and « VA » shows those dubbed in either.
+// Genres narrow down: « Action » and « Romance » shows those that are both. Each menu must be satisfied.
 const F = { genre: new Set(), dub: new Set(), sub: new Set() };
 const nF = () => F.genre.size + F.dub.size + F.sub.size;
 function visible() {
@@ -449,8 +450,8 @@ function visible() {
   let gs = buildGroups();
   if (q) gs = gs.filter(g => (g.title + ' ' + g.romaji).toLowerCase().includes(q));
   for (const x of F.genre) gs = gs.filter(g => g.allGenres.includes(x));
-  for (const k of F.dub) gs = gs.filter(g => g.seasons.some(x => dubs[x.m.id]?.[k]));
-  for (const w of F.sub) gs = gs.filter(g => subsOf(platsOf(g)).toLowerCase().includes(w));
+  if (F.dub.size) gs = gs.filter(g => g.seasons.some(x => [...F.dub].some(k => dubs[x.m.id]?.[k])));
+  if (F.sub.size) gs = gs.filter(g => { const l = subsOf(platsOf(g)).toLowerCase(); return [...F.sub].some(w => l.includes(w)); });
   const so = $('sort').value;
   gs.sort(so === 'az' ? (a, b) => a.title.localeCompare(b.title, 'fr') : so === 'note' ? (a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated : (a, b) => b.updated - a.updated);
   return gs;
@@ -1073,12 +1074,12 @@ const recCard = r => {
   const fr = beOf(r.id)?.fr || trDone['m' + r.id] || '', syn = fr || plainText(r.description).replace(/\s+/g, ' ');
   return `<div class="rec" role="listitem">${poster(g)}${syn ? `<p class="syn" lang="${fr ? 'fr' : 'en'}" data-id="${r.id}" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}${(() => { const ps = recPlats(r); return `<div class="tags">${ps.slice(0, 3).map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('')}</div>${langBox([r.id], subsOf(ps))}`; })()}<div class="ra"><button class="btn sm ghost" type="button" data-rec="${r.id}" aria-label="Ajouter à « À regarder »">+ À regarder</button>${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, g.title, true)}</div></div>`;
 };
-const recDub = new Set();   // empty: every dub; 'f': dubbed in French; 'e': dubbed in English; both: those that have both
+const recDub = new Set();   // empty: every dub; 'f': dubbed in French; 'e': dubbed in English; both: those that have either
 const aniBE = r => (r.externalLinks || []).filter(l => BE_SITES.test(/crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site)).map(l => /crunchyroll/i.test(l.site) ? 'Crunchyroll' : l.site);
 const baseRec = (r, mine) => r && !r.isAdult && !mine.has(r.id) && aniBE(r).length > 0 && !isSequel(r);
 // Where a proposal can be watched in Belgium: JustWatch's platforms, else AniList's. Crunchyroll first.
 const recPlats = r => { const b = beOf(r.id), xs = b ? b.o.map(x => x.n) : [...new Set(aniBE(r))]; return xs.sort((a, c) => /crunchyroll/i.test(c) - /crunchyroll/i.test(a)); };
-const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.length > 0) && [...recDub].every(k => dubs[r.id]?.[k]);
+const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.length > 0) && (!recDub.size || [...recDub].some(k => dubs[r.id]?.[k]));
 // Before showing the proposals: check them in Belgium (on Crunchyroll there, and their summary in French).
 const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est dispo en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
