@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222145132';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222145459';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1213,48 +1213,105 @@ const monday = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(
 const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const hour = ts => new Date(ts * 1000).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-const calIds = () => buildGroups().flatMap(g => g.seasons.filter(s => s.st !== 'out').map(s => s.m.id)).sort((a, b) => a - b);
+// Finished seasons too: the last episode of a season stays in the week it came out.
+const calIds = () => buildGroups().flatMap(g => g.seasons.map(s => s.m.id)).sort((a, b) => a - b);
+async function calItems(ids, from, to) {
+  const items = [], a = Math.floor(from / 1000) - 1, b = Math.floor(to / 1000);
+  for (let p = 1; ids.length && p <= 8; p++) {
+    const d = await gql('query($ids:[Int],$a:Int,$b:Int,$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage} airingSchedules(mediaId_in:$ids,airingAt_greater:$a,airingAt_lesser:$b,sort:TIME){id episode airingAt mediaId}}}', { ids, a, b, p });
+    items.push(...d.Page.airingSchedules.map(x => ({ i: x.id, m: x.mediaId, e: x.episode, at: x.airingAt })));
+    if (!d.Page.pageInfo.hasNextPage) break;
+  }
+  return items;
+}
 function loadCal(force) {
   const ids = calIds(), k = ids.join() + '|' + dayKey(monday(0));
   if (!force && cal.k === k && now() - cal.t < 30 * 60e3) return Promise.resolve();
   return calBusy ||= (async () => {
     await null;   // so that calBusy is set before it is cleared, even with an empty list
     try {
-      const items = [], a = Math.floor(monday(0) / 1000) - 1, b = Math.floor(monday(CAL_WEEKS) / 1000);
-      for (let p = 1; ids.length && p <= 6; p++) {
-        const d = await gql('query($ids:[Int],$a:Int,$b:Int,$p:Int){Page(page:$p,perPage:50){pageInfo{hasNextPage} airingSchedules(mediaId_in:$ids,airingAt_greater:$a,airingAt_lesser:$b,sort:TIME){id episode airingAt mediaId}}}', { ids, a, b, p });
-        items.push(...d.Page.airingSchedules.map(x => ({ i: x.id, m: x.mediaId, e: x.episode, at: x.airingAt })));
-        if (!d.Page.pageInfo.hasNextPage) break;
-      }
+      const items = await calItems(ids, monday(0), monday(CAL_WEEKS));
       cal = { t: now(), k, items }; calErr = ''; LS.set('ma.cal', cal);
     } catch (e) { calErr = errText(e); }
     finally { calBusy = null; }
   })();
 }
-async function openCal() { drawCal(); await loadCal(); drawCal(); scheduleNotifs(); }
+// The month view: one month at a time, up to a year back and a year ahead, kept half an hour while the app is open.
+const CAL_MONTHS = 12, months = new Map();
+let calView = LS.get('ma.calv', 'w'), calMonth = 0, calDay = '';
+const monthAt = off => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + off, 1); };
+async function loadMonth(off) {
+  const from = monthAt(off), key = dayKey(from), ids = calIds(), k = ids.join(), c = months.get(key);
+  if (c && c.k === k && (c.busy || now() - c.t < 30 * 60e3)) return;
+  const x = { t: 0, k, items: c?.items || [], busy: true, err: '' }; months.set(key, x);
+  try { x.items = await calItems(ids, from, monthAt(off + 1)); x.t = now(); }
+  catch (e) { x.err = errText(e); }
+  finally { x.busy = false; }
+}
+async function openMonth() { const load = loadMonth(calMonth); drawCal(); await load; drawCal(); }
+async function openCal() { if (calView === 'm') await openMonth(); else drawCal(); await loadCal(); drawCal(); scheduleNotifs(); }
+const ARROW = { '-1': 'M15 5l-7 7 7 7', 1: 'M9 5l7 7-7 7' };
+const calNav = (title, unit, back, on) => { const b = (n, l) => `<button class="ib" type="button" data-w="${n}" aria-label="${unit} ${l}" ${n < 0 ? (back ? '' : 'disabled') : on ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ARROW[n]}"/></svg></button>`; return `<div class="cr-w">${b(-1, unit === 'Mois' ? 'précédent' : 'précédente')}<b aria-live="polite">${title}</b>${b(1, unit === 'Mois' ? 'suivant' : 'suivante')}</div>`; };
+const fullDay = d => cap(d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }));
+const dayTitle = d => dayKey(d) === dayKey(new Date()) ? "Aujourd'hui" : fullDay(d);
+const nEps = n => `${n} épisode${n > 1 ? 's' : ''}`;
+function calRow({ g, s }, x) {
+  const out = x.at && x.at <= now() / 1000, seen = out && (s.seen || epsSeenOf(s) >= x.e);
+  return `<li><button class="cr-row" type="button" data-hero="${g.root}">${x.at ? `<time>${hour(x.at)}</time>` : ''}<img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${x.e ? `${g.seasons.length > 1 ? esc(s.label) + ', é' : 'É'}pisode ${x.e}` : esc(s.label)}</span></span>${seen ? '<span class="cr-s ok">Vu</span>' : out ? '<span class="cr-s">Sorti</span>' : x.w ? `<span class="cr-s">${esc(x.w)}</span>` : ''}</button></li>`;
+}
 function drawCal() {
   if (filter !== 'cal') return;
   const by = new Map(); for (const g of buildGroups()) for (const s of g.seasons) by.set(s.m.id, { g, s });
+  // Drawing again keeps the keyboard on the same button.
+  const f = $('calOut').contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0];
+  $('calOut').innerHTML = `<div class="cr-v" role="group" aria-label="Affichage du calendrier">${[['w', 'Semaine'], ['m', 'Mois']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${calView === k}">${l}</button>`).join('')}</div>` + (calView === 'm' ? monthHtml(by) : weekHtml(by));
+  if (f) $('calOut').querySelector(`[data-${f[0]}="${f[1]}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  drawNotif();
+}
+function weekHtml(by) {
   const from = monday(calWeek), to = monday(calWeek + 1), today = dayKey(new Date()), t = now() / 1000;
   const items = cal.items.filter(x => by.has(x.m)), week = items.filter(x => x.at * 1000 >= +from && x.at * 1000 < +to);
   const range = (() => { const l = new Date(+to - DAY / 2), m = from.getMonth() === l.getMonth(); return `${from.getDate()}${m ? '' : ' ' + MONTHS[from.getMonth()]} au ${l.getDate()} ${MONTHS[l.getMonth()]}`; })();
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(from); d.setDate(d.getDate() + i); return { d, k: dayKey(d), xs: week.filter(x => dayKey(new Date(x.at * 1000)) === dayKey(d)) }; });
-  const row = x => { const { g, s } = by.get(x.m), out = x.at <= t, seen = out && (s.seen || epsSeenOf(s) >= x.e);
-    return `<li><button class="cr-row" type="button" data-hero="${g.root}"><time>${hour(x.at)}</time><img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${g.rel.length > 1 || g.seasons.length > 1 ? esc(s.label) + ', é' : 'É'}pisode ${x.e}</span></span>${seen ? '<span class="cr-s ok">Vu</span>' : out ? '<span class="cr-s">Sorti</span>' : ''}</button></li>`; };
   const next = items.find(x => x.at > t && x.at * 1000 >= +to), nx = next && by.get(next.m);
-  const list = days.filter(d => d.xs.length).map(d => `<section class="cr-day" id="cd-${d.k}"><h3>${d.k === today ? "Aujourd'hui" : cap(d.d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3><ul>${d.xs.map(row).join('')}</ul></section>`).join('');
+  const list = days.filter(d => d.xs.length).map(d => `<section class="cr-day" id="cd-${d.k}"><h3>${dayTitle(d.d)}</h3><ul>${d.xs.map(x => calRow(by.get(x.m), x)).join('')}</ul></section>`).join('');
   const anns = [...by.values()].filter(o => o.s.st === 'ann').sort((a, b) => dateKey(a.s.m) - dateKey(b.s.m));
-  $('calOut').innerHTML = `<div class="cr-w"><button class="ib" type="button" data-w="-1" aria-label="Semaine précédente" ${calWeek ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><b>${calWeek ? `Du ${range}` : 'Cette semaine'}</b><button class="ib" type="button" data-w="1" aria-label="Semaine suivante" ${calWeek < CAL_WEEKS - 1 ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
-    <div class="cr-days">${days.map(d => `<button type="button" data-day="${d.k}" class="${d.k === today ? 'now' : ''}" ${d.xs.length ? '' : 'disabled'} aria-label="${d.d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric' })}, ${d.xs.length} épisode${d.xs.length > 1 ? 's' : ''}"><small>${cap(d.d.toLocaleDateString('fr-BE', { weekday: 'short' }).replace('.', ''))}</small><b>${d.d.getDate()}</b><i class="${d.xs.length ? 'on' : ''}"></i></button>`).join('')}</div>
+  return `${calNav(calWeek ? `Du ${range}` : 'Cette semaine', 'Semaine', calWeek > 0, calWeek < CAL_WEEKS - 1)}
+    <div class="cr-days">${days.map(d => `<button type="button" data-day="${d.k}" class="${d.k === today ? 'now' : ''}" ${d.xs.length ? '' : 'disabled'} aria-label="${d.d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric' })}, ${nEps(d.xs.length)}"><small>${cap(d.d.toLocaleDateString('fr-BE', { weekday: 'short' }).replace('.', ''))}</small><b>${d.d.getDate()}</b><i class="${d.xs.length ? 'on' : ''}"></i></button>`).join('')}</div>
+    ${list ? '<p class="cr-k"><i aria-hidden="true"></i>Un épisode de tes animés sort ce jour-là</p>' : ''}
     ${list || (calBusy && !cal.t ? wait('Je cherche les sorties…') : `<p class="cr-none">${calErr && !cal.t ? esc(calErr) : `Aucun épisode de tes animés ${calWeek ? 'cette semaine-là' : 'cette semaine'}.`}${next ? ` Prochaine sortie : <b>${esc(nx.g.name)}</b>, épisode ${next.e}, ${new Date(next.at * 1000).toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })}. <button class="more" type="button" data-goto="${Math.floor((next.at * 1000 - +monday(0)) / (7 * DAY))}">Voir cette semaine-là</button>` : ''}</p>`)}
-    ${anns.length ? `<h2 class="sub">Suites annoncées</h2><ul class="cr-ann">${anns.map(({ g, s }) => `<li><button class="cr-row" type="button" data-hero="${g.root}"><img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${esc(s.label)}</span></span><span class="cr-s">${esc(fmtStart(s.m.start) ? cap(fmtStart(s.m.start)) : 'Pas de date')}</span></button></li>`).join('')}</ul>` : ''}`;
-  drawNotif();
+    ${anns.length ? `<h2 class="sub">Suites annoncées</h2><ul class="cr-ann">${anns.map(o => calRow(o, { w: fmtStart(o.s.m.start) ? cap(fmtStart(o.s.m.start)) : 'Pas de date' })).join('')}</ul>` : ''}`;
+}
+// A month: the poster of what comes out in each day's square; a touch shows that day below.
+function monthHtml(by) {
+  const from = monthAt(calMonth), y = from.getFullYear(), m = from.getMonth(), today = dayKey(new Date()), c = months.get(dayKey(from));
+  const items = (c?.items || []).filter(x => by.has(x.m)), dated = new Set(items.map(x => x.m));
+  // Announced seasons with a start date but no episode dated yet; those with a month only go under the grid.
+  const anns = [...by.values()].filter(o => o.s.st === 'ann' && !dated.has(o.s.m.id) && o.s.m.start?.year === y && o.s.m.start.month === m + 1);
+  const days = Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => { const d = new Date(y, m, i + 1), k = dayKey(d);
+    return { d, k, xs: [...items.filter(x => dayKey(new Date(x.at * 1000)) === k), ...anns.filter(o => o.s.m.start.day === i + 1).map(o => ({ m: o.s.m.id, w: 'Début prévu' }))] }; });
+  const vague = anns.filter(o => !o.s.m.start.day), full = days.filter(d => d.xs.length);
+  const sel = full.find(d => d.k === calDay) || (calMonth ? null : full.find(d => d.k === today)) || (calMonth ? null : full.find(d => d.d > new Date())) || full[0];
+  const cell = d => { const o = d.xs[0] && by.get(d.xs[0].m), n = d.xs.length, last = d.xs.every(x => x.at && x.at * 1000 < now());
+    return `<button type="button" data-md="${d.k}" class="${d.k === today ? 'now' : ''}${last && n ? ' past' : ''}" ${n ? `aria-pressed="${d === sel}"` : 'disabled'} aria-label="${fullDay(d.d)}, ${n ? 'sorties : ' + n : 'rien'}">${o ? `<img src="${esc(o.s.m.cover || o.g.cover)}" alt="" loading="lazy">` : ''}<b>${d.d.getDate()}</b>${n > 1 ? `<i>+${n - 1}</i>` : ''}</button>`; };
+  return `${calNav(cap(MONTHS[m]) + ' ' + y, 'Mois', calMonth > -CAL_MONTHS, calMonth < CAL_MONTHS)}
+    ${calMonth ? '<p class="cr-back"><button class="more" type="button" data-now>Revenir à ce mois-ci</button></p>' : ''}
+    <div class="cr-h" aria-hidden="true">${['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(x => `<span>${x}</span>`).join('')}</div>
+    <div class="cr-m" style="--o:${(from.getDay() + 6) % 7 + 1}">${days.map(cell).join('')}</div>
+    ${sel ? `<section class="cr-day"><h3>${dayTitle(sel.d)}</h3><ul>${sel.xs.map(x => calRow(by.get(x.m), x)).join('')}</ul></section>`
+      : c?.busy ? wait('Je cherche les sorties…') : `<p class="cr-none">${c?.err ? esc(c.err) : calMonth < 0 ? 'Aucun épisode de tes animés ce mois-là.' : vague.length ? 'Aucun jour précis annoncé pour ce mois.' : "Rien d'annoncé pour tes animés ce mois-là. Les dates des épisodes arrivent en général quelques semaines avant."}</p>`}
+    ${vague.length ? `<h2 class="sub">Prévu en ${MONTHS[m]}, jour à confirmer</h2><ul class="cr-ann">${vague.map(o => calRow(o, {})).join('')}</ul>` : ''}`;
 }
 $('calOut').addEventListener('click', e => {
-  const w = e.target.closest('[data-w]'), d = e.target.closest('[data-day]'), n = e.target.closest('[data-goto]');
-  if (w) { calWeek = Math.max(0, Math.min(CAL_WEEKS - 1, calWeek + +w.dataset.w)); drawCal(); $('calOut').querySelector(`[data-w="${w.dataset.w}"]:not(:disabled)`)?.focus(); }
-  if (n) { calWeek = Math.min(CAL_WEEKS - 1, +n.dataset.goto); drawCal(); }
-  if (d) $('cd-' + d.dataset.day)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const b = e.target.closest('button'); if (!b) return;
+  const D = b.dataset;
+  if (D.v) { if (D.v === calView) return; calView = D.v; LS.set('ma.calv', calView); calWeek = calMonth = 0; calDay = ''; openCal(); }
+  if (D.w && calView === 'm') { calMonth = Math.max(-CAL_MONTHS, Math.min(CAL_MONTHS, calMonth + +D.w)); calDay = ''; openMonth(); }
+  else if (D.w) { calWeek = Math.max(0, Math.min(CAL_WEEKS - 1, calWeek + +D.w)); drawCal(); }
+  if (D.now != null) { calMonth = 0; calDay = ''; openMonth(); }
+  if (D.md) { calDay = D.md; drawCal(); }
+  if (D.goto) { calWeek = Math.min(CAL_WEEKS - 1, +D.goto); drawCal(); }
+  if (D.day) $('cd-' + D.day)?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 });
 
 /* ---------- notifications (Android app) ---------- */
@@ -1581,7 +1638,7 @@ document.addEventListener('click', e => {
     const was = filter; filter = f.dataset.f === 'list' ? listFilter : f.dataset.f; if (!PAGES.has(filter)) listFilter = filter; render();
     if (filter !== was && (PAGES.has(filter) || PAGES.has(was))) scrollTo({ top: 0 });
     if (filter === 'discover' && !$('recOut').innerHTML.trim()) $('recBtn').click();
-    if (filter === 'cal') { if (was !== 'cal') calWeek = 0; openCal(); }
+    if (filter === 'cal') { if (was !== 'cal') { calWeek = calMonth = 0; calDay = ''; } openCal(); }
     return;
   }
   const ad = e.target.closest('[data-add]'); if (ad) { openAdd(ad.dataset.add); return; }
