@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261222205356">
+<link rel="stylesheet" href="style.css?v=20261222210101">
 </head>
 <body>
 <header>
@@ -20,7 +20,6 @@
         <button type="button" data-page data-f="list">Ma liste</button>
         <button type="button" data-page data-f="cal">Calendrier</button>
         <button type="button" data-page data-f="discover">Découvrir</button>
-        <button type="button" data-page data-f="cards">Cartes</button>
         <button type="button" data-page data-f="me">Moi</button>
       </nav>
       <div class="acts">
@@ -70,19 +69,6 @@
     <div id="calOut"></div>
     <div id="notif"></div>
     <p class="muted">Ce sont les heures de diffusion au Japon, à l'heure d'ici. Crunchyroll met souvent l'épisode en ligne un peu après.</p>
-  </div>
-</section>
-
-<section class="pg" id="cdPage">
-  <div class="wrap">
-    <h2 class="pt">Cartes</h2>
-    <div id="cdTop"></div>
-    <div id="cdAlbum"></div>
-    <details class="sec cd-mv" id="cdMove"><summary><span class="sec-t">Changer d'appareil</span><span class="chev" aria-hidden="true"></span></summary><div class="sec-b">
-      <p class="muted" style="margin-top:0">Les cartes restent sur cet appareil. Copie le code ici, puis colle-le dans Yume sur l'autre : les deux collections s'additionnent.</p>
-      <div class="row"><button class="btn ghost sm" type="button" id="cdCopy">Copier mon code</button></div>
-      <div class="row" style="margin-top:12px"><input class="txt" id="cdCode" placeholder="Coller un code" aria-label="Code d'une collection" autocomplete="off" spellcheck="false" style="flex:1 1 200px"><button class="btn ghost" type="button" id="cdPaste">Ajouter</button></div>
-    </div></details>
   </div>
 </section>
 
@@ -169,16 +155,6 @@
   <div class="db" id="peBody"></div>
 </dialog>
 
-<dialog id="pack" aria-labelledby="pkT">
-  <div class="dh plain"><h2 id="pkT">Booster</h2><button class="x" type="button" data-close aria-label="Fermer">×</button></div>
-  <div class="db" id="pkBody"></div>
-</dialog>
-
-<dialog id="duel" aria-labelledby="duT">
-  <div class="dh plain"><h2 id="duT">Duel</h2><button class="x" type="button" data-close aria-label="Fermer">×</button></div>
-  <div class="db" id="duBody"></div>
-</dialog>
-
 <dialog id="trailer" aria-labelledby="trTitle">
   <div class="dh plain">
     <h2 id="trTitle"></h2>
@@ -200,12 +176,11 @@
 <nav class="bottomnav" aria-label="Pages">
   <button type="button" data-page data-f="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="16" rx="1.5"/></svg>Ma liste</button>
   <button type="button" data-page data-f="cal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4"/></svg>Calendrier</button>
-  <button type="button" data-page data-f="discover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5Z"/></svg>Découvrir</button>
   <button type="button" class="plus" data-add="one" aria-label="Ajouter un animé"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
-  <button type="button" data-page data-f="cards"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8.5" y="4" width="11" height="15.5" rx="2"/><path d="M5.5 7.2 4.3 7.5a1.6 1.6 0 0 0-1.1 2l2.7 9.6"/></svg>Cartes</button>
+  <button type="button" data-page data-f="discover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5Z"/></svg>Découvrir</button>
   <button type="button" data-page data-f="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Moi</button>
 </nav>
 <div id="toast" role="status"></div>
-<script src="app.js?v=20261222205356"></script>
+<script src="app.js?v=20261222210101"></script>
 </body>
 </html>

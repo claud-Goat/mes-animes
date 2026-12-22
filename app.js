@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222205356';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222210101';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -30,7 +30,7 @@ const FIELDS = 'id title{romaji english userPreferred} format status episodes se
 let token = LS.get('ma.token', null), viewer = LS.get('ma.viewer', null), clientId = CLIENT_ID_DEFAULT || LS.get('ma.client', '');
 let media = LS.get('ma.media', {});          // id -> fiche AniList (allégée)
 let entries = LS.get('ma.entries', {});      // mediaId -> {id, status, progress, notes, updatedAt}
-const PAGES = new Set(['cal', 'discover', 'cards', 'me']);   // pages of their own, beside the list
+const PAGES = new Set(['cal', 'discover', 'me']);   // pages of their own, beside the list
 let filter = 'all', listFilter = 'all', openRoot = null, syncing = false, lastPull = 0, syncErr = '';
 const saveMedia = () => LS.set('ma.media', media), saveEntries = () => LS.set('ma.entries', entries);
 
@@ -584,7 +584,7 @@ function render() {
       return `<section class="cat" style="--c:var(--c-${c.k})"><div class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><small>${c.d}</small></div>${body}</section>`;
     }).join('') || `<p class="empty muted">Aucun animé ne correspond${nF() > 1 ? ' à tous ces filtres à la fois. Décoches-en un' : nF() ? ' à ce filtre' : ' à ta recherche'}.</p>`;
   }
-  drawCal(); drawMe(); drawCards();
+  drawCal(); drawMe();
   setSync(); fillLangs(); fillBe();
 }
 
@@ -1560,11 +1560,7 @@ $('frOut').addEventListener('click', e => {
   if (t.dataset.ct) { cmp.tab = t.dataset.ct; again(`[data-ct="${cmp.tab}"]`); }
   else if (t.dataset.cg) { const k = t.dataset.cg; if (!cmp.genres.delete(k)) cmp.genres.add(k); again(`[data-cg="${CSS.escape(k)}"]`); }
   else if (t.dataset.call) { const k = t.dataset.call; cmp.all.add(k); again(`[data-cat="cmp-${k}"]>summary`); }
-  else if (t.dataset.peek) {
-    const id = +t.dataset.peek, x = cmp.his.get(id);
-    const st = { PLANNING: 'dans sa liste « À regarder »', CURRENT: 'en train de le regarder', REPEATING: 'en train de le revoir', PAUSED: 'en pause', COMPLETED: 'déjà vu', DROPPED: 'abandonné' }[x.st];
-    peek(id, cmp.media.get(id), `<b>${esc(cmp.who)}</b> : ${st}${x.n ? `, noté ${x.n}/20` : ''}`);
-  }
+  else if (t.dataset.peek) peek(+t.dataset.peek);
   else if (t.dataset.cadd) addTheirs(+t.dataset.cadd);
 });
 // Put one of their anime in your « À regarder », with its whole series.
@@ -1578,222 +1574,23 @@ async function addTheirs(id) {
 }
 // A look at one of their anime before adding it: the summary, where it is in Belgium, the languages, the trailer.
 let peekN = 0;
-async function peek(id, m, line) {
-  const my = ++peekN;
+async function peek(id) {
+  const my = ++peekN, m = cmp.media.get(id), x = cmp.his.get(id), who = cmp.who;
+  const st = { PLANNING: 'dans sa liste « À regarder »', CURRENT: 'en train de le regarder', REPEATING: 'en train de le revoir', PAUSED: 'en pause', COMPLETED: 'déjà vu', DROPPED: 'abandonné' }[x.st];
   $('peTitle').textContent = m.title; $('peMeta').textContent = [m.year, m.genres.slice(0, 3).join(', ')].filter(Boolean).join(' / ');
-  const head = more => `<div class="pe">${poster(m, true)}<div><p>${line}</p>${more}</div></div>`;
+  const head = more => `<div class="pe">${poster(m, true)}<div><p><b>${esc(who)}</b> : ${st}${x.n ? `, noté ${x.n}/20` : ''}</p>${more}</div></div>`;
   $('peBody').innerHTML = head('') + wait('Je cherche les infos…'); openSheet($('peek'));
   try {
     const r = (await gql(`query($id:Int){Media(id:$id){${REC_D}}}`, { id })).Media;
     await Promise.all([beLook([recItem(r)]).catch(() => {}), loadDubs([id]).catch(() => {})]);
     if (my !== peekN) return;
-    const ps = beOf(id) || aniBE(r).length ? recPlats(r) : [], own = buildGroups().find(g => g.seasons.some(s => s.m.id === id)), en = plainText(r.description); let txt = beOf(id)?.fr || trDone['m' + id] || '';
+    const ps = beOf(id) || aniBE(r).length ? recPlats(r) : [], ok = cmp?.added.has(id), en = plainText(r.description); let txt = beOf(id)?.fr || trDone['m' + id] || '';
     $('peBody').innerHTML = head(`<div class="tags">${ps.map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('') || '<span class="muted">Pas en streaming en Belgique</span>'}</div>${langBox([id], ps.length ? subsOf(ps) : '')}`)
-      + `<p id="peSum">${txt ? esc(txt) : en ? 'Traduction du résumé…' : 'Pas de résumé.'}</p><div class="row">${own ? `<button class="btn main" type="button" data-hero="${own.root}">Ouvrir sa fiche</button>` : `<button class="btn main" type="button" data-cadd="${id}">+ À regarder</button>`}${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, m.title)}</div>`;
+      + `<p id="peSum">${txt ? esc(txt) : en ? 'Traduction du résumé…' : 'Pas de résumé.'}</p><div class="row"><button class="btn main" type="button" data-cadd="${id}" ${ok ? 'disabled' : ''}>${ok ? 'Ajouté' : '+ À regarder'}</button>${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, m.title)}</div>`;
     if (!txt && en) { try { txt = await toFrench('m' + id, en); } catch { txt = en; } if (my === peekN) $('peSum').textContent = txt; }
   } catch (err) { if (my === peekN) $('peBody').innerHTML = head('') + `<p class="warn">${esc(errText(err))}</p>`; }
 }
 $('peek').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; if (t.dataset.close != null) shut($('peek')); else if (t.dataset.cadd) addTheirs(+t.dataset.cadd); });
-
-/* ---------- « Cartes »: anime cards to collect, boosters and quiz duels ---------- */
-// A card is one of the 2400 most popular anime of AniList: the better known, the rarer. A booster holds five,
-// one comes every ten minutes, and nothing is ever for sale. The collection lives on this device; a code
-// carries it to another one.
-const TIERS = [
-  { l: 'Commune', a: 1401, b: 2400, w: 38 }, { l: 'Peu commune', a: 701, b: 1400, w: 30 }, { l: 'Rare', a: 251, b: 700, w: 22 },
-  { l: 'Épique', a: 51, b: 250, w: 8 }, { l: 'Légendaire', a: 1, b: 50, w: 2 },
-];
-const tierOf = p => Math.max(0, TIERS.findIndex(t => p >= t.a && p <= t.b)), BOOST_MS = 10 * 60e3, BOOST_MAX = 10, PITY = 30;
-const C = { own: {}, stock: 5, t: Date.now(), pity: 0, opened: 0, won: 0, team: [], ...LS.get('ma.cards', {}) };
-const saveCards = () => LS.set('ma.cards', C);
-const cards = () => Object.entries(C.own).map(([id, c]) => ({ id: +id, q: tierOf(c.p), ...c }));
-const atk = c => Math.round(99 - 69 * Math.sqrt((Math.min(c.p, 2400) - 1) / 2399)), def = c => c.s || 50;
-const rnd = n => Math.floor(Math.random() * n), mixUp = xs => { const a = xs.slice(); for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-function fillStock() {
-  const n = Math.floor((Date.now() - C.t) / BOOST_MS);
-  if (n > 0) { C.stock = Math.max(C.stock, Math.min(BOOST_MAX, C.stock + n)); C.t += n * BOOST_MS; saveCards(); }
-  if (C.stock >= BOOST_MAX) C.t = Date.now();
-}
-const CARD_F = 'id title{romaji english userPreferred} format episodes startDate{year} coverImage{large color} genres averageScore studios(isMain:true){nodes{name}} characters(sort:FAVOURITES_DESC,perPage:1){nodes{name{full}}}';
-const toCard = (m, p) => ({ t: m.title.english || m.title.userPreferred || m.title.romaji, c: m.coverImage?.large || '', k: m.coverImage?.color || '', y: m.startDate?.year || 0, e: m.episodes || 0, f: m.format, s: m.averageScore || 0, p, g: (m.genres || []).map(g => GENRES[g]).filter(Boolean), st: m.studios?.nodes?.[0]?.name || '', ch: m.characters?.nodes?.[0]?.name?.full || '' });
-// Draw the anime at these ranks of popularity, in one request.
-async function drawRanks(ranks) {
-  const d = await gql(`{${ranks.map((p, i) => `c${i}:Page(page:${p},perPage:1){media(type:ANIME,isAdult:false,format_in:[TV,MOVIE,ONA],sort:POPULARITY_DESC){${CARD_F}}}`).join(' ')}}`);
-  return ranks.map((p, i) => { const m = d['c' + i]?.media?.[0]; return m ? { id: m.id, q: tierOf(p), ...toCard(m, p) } : null; }).filter(Boolean);
-}
-const rankIn = (q, not) => { const t = TIERS[q]; let p; do p = t.a + rnd(t.b - t.a + 1); while (not.has(p)); not.add(p); return p; };
-function rollTier(min = 0) { const ts = TIERS.slice(min); let x = Math.random() * ts.reduce((s, t) => s + t.w, 0); for (let i = 0; i < ts.length; i++) if ((x -= ts[i].w) < 0) return min + i; return min; }
-const big = u => u.replace('/cover/medium/', '/cover/large/');
-const tcard = (c, o = {}) => `<div class="tc q${c.q}" style="--pc:${esc(c.k || '#2b3a5e')}">${c.c ? `<img src="${esc(o.big ? big(c.c) : c.c)}" alt="" ${o.big ? `onerror="this.onerror=null;this.src='${esc(c.c)}'"` : 'loading="lazy"'}>` : ''}<div class="tc-t"><span class="tc-q">${TIERS[c.q].l}</span>${o.n > 1 ? `<span class="tc-n">×${o.n}</span>` : ''}</div><div class="tc-b"><b>${esc(c.t)}</b><div><span>ATQ <i>${atk(c)}</i></span><span>DEF <i>${def(c)}</i></span></div></div></div>`;
-const BACK = '<div class="tc tback"><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M32 22 Q28 20 28 25 L28 71 Q28 76 32 74 L74 51 Q78 48 74 45 Z"/></svg></div>';
-const boosters = n => `${n} booster${n > 1 ? 's' : ''}`;
-
-let cTier = '', cMore = 24;
-const dupN = () => Object.values(C.own).reduce((s, c) => s + c.n - 1, 0);
-function drawCards() {
-  if (filter !== 'cards') return;
-  fillStock();
-  const all = cards(), n = all.length, dup = dupN(), cnt = TIERS.map((_, q) => all.filter(c => c.q === q).length);
-  $('cdTop').innerHTML = `<div class="bo"><button class="bpack" type="button" data-open-b ${C.stock ? '' : 'disabled'} aria-label="Ouvrir un booster"><svg viewBox="0 0 96 96" aria-hidden="true"><path d="M32 22 Q28 20 28 25 L28 71 Q28 76 32 74 L74 51 Q78 48 74 45 Z"/></svg><span>5 cartes</span></button>
-    <div><p class="bo-n">${C.stock ? `<b>${boosters(C.stock)}</b> à ouvrir` : 'Plus de booster pour l\'instant'}</p><p class="muted" id="bkT"></p>
-    <div class="row"><button class="btn main" type="button" data-open-b ${C.stock ? '' : 'disabled'}>Ouvrir un booster</button><button class="btn ghost" type="button" id="duGo" ${n < 5 ? 'disabled' : ''}>Faire un duel</button></div>
-    <p class="muted bo-h">${n < 5 ? 'Ouvre un booster pour pouvoir faire des duels.' : `Un duel gagné donne un booster, deux si tu réponds juste à tout. ${C.won ? `Gagnés : ${C.won}.` : ''}`}</p></div></div>`;
-  const xs = all.filter(c => cTier === '' || c.q === +cTier).sort((a, b) => b.q - a.q || a.p - b.p);
-  $('cdAlbum').innerHTML = !n ? '' : `<h3 class="me-t">Ma collection : ${nf(n)} sur ${nf(2400)}</h3>
-    <div class="chips" role="group" aria-label="Rareté"><button class="chip" type="button" data-cq="" aria-pressed="${cTier === ''}">Toutes ${n}</button>${TIERS.map((t, q) => `<button class="chip q${q}" type="button" data-cq="${q}" aria-pressed="${cTier === String(q)}"><i aria-hidden="true"></i>${t.l} ${cnt[q]}/${t.b - t.a + 1}</button>`).reverse().join('')}</div>
-    ${xs.length ? `<div class="tgrid">${xs.slice(0, cMore).map(c => `<button type="button" data-card="${c.id}">${tcard(c, { n: c.n })}</button>`).join('')}</div>${xs.length > cMore ? `<button class="btn ghost sm" type="button" id="cdMore" style="margin-top:18px">Voir les ${xs.length - cMore} autres</button>` : ''}` : '<p class="muted">Aucune carte de cette rareté pour l\'instant.</p>'}
-    <h3 class="me-t" style="margin-top:34px">Doublons</h3><p class="muted">${dup ? `Tu as ${dup} carte${dup > 1 ? 's' : ''} en double.` : 'Aucune carte en double.'} Cinq doublons s'échangent contre un booster ; les moins rares partent d'abord.</p>
-    <button class="btn ghost sm" type="button" id="cdSwap" ${dup < 5 ? 'disabled' : ''}>Échanger 5 doublons</button>`;
-  $('cdMove').hidden = false; tickCards();
-}
-function tickCards() {
-  const el = $('bkT'); if (filter !== 'cards' || !el) return;
-  const was = C.stock; fillStock(); if (C.stock !== was) { drawCards(); return; }
-  const s = Math.max(0, Math.ceil((C.t + BOOST_MS - Date.now()) / 1000));
-  el.textContent = C.stock >= BOOST_MAX ? 'Ta réserve est pleine.' : `Le prochain arrive dans ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.`;
-}
-setInterval(tickCards, 1000);
-$('cdPage').addEventListener('click', e => {
-  const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.openB != null) openPack();
-  else if (t.id === 'duGo') duelTeam();
-  else if (t.dataset.cq != null) { cTier = t.dataset.cq; cMore = 24; const x = $('cdAlbum').querySelector('.chips').scrollLeft; drawCards(); const c = $('cdAlbum').querySelector('.chips'); c.scrollLeft = x; c.querySelector(`[data-cq="${cTier}"]`).focus({ preventScroll: true }); }
-  else if (t.id === 'cdMore') { cMore = 1e9; drawCards(); }
-  else if (t.id === 'cdSwap') {
-    let left = 5; for (const c of cards().sort((a, b) => b.p - a.p)) { const k = Math.min(left, c.n - 1); if (k > 0) { C.own[c.id].n -= k; left -= k; } if (!left) break; }
-    if (!left) { C.stock++; saveCards(); drawCards(); toast('Un booster de plus dans ta réserve'); }
-  } else if (t.dataset.card) {
-    const id = +t.dataset.card, c = C.own[id];
-    peek(id, { title: c.t, year: c.y, genres: c.g, cover: c.c, color: c.k }, `Carte <b>${TIERS[tierOf(c.p)].l.toLowerCase()}</b>, attaque ${atk(c)}, défense ${def(c)}${c.n > 1 ? `, en ${c.n} exemplaires` : ''}`);
-  } else if (t.id === 'cdCopy') {
-    const code = 'YUME1.' + cards().map(c => [c.id, c.p, c.n].map(x => x.toString(36)).join('-')).join('.');
-    navigator.clipboard.writeText(code).then(() => toast('Code copié : colle-le dans Yume sur l\'autre appareil'), () => { $('cdCode').value = code; $('cdCode').select(); toast('Copie le code affiché'); });
-  } else if (t.id === 'cdPaste') pasteCards(t);
-});
-// Bring a collection from another device: what you have here stays, what is missing comes in.
-async function pasteCards(btn) {
-  const raw = $('cdCode').value.trim(), xs = raw.startsWith('YUME1.') ? raw.slice(6).split('.').map(x => x.split('-').map(y => parseInt(y, 36))).filter(x => x.length === 3 && x.every(y => y > 0) && x[1] <= 2400) : [];
-  if (!xs.length) { toast('Ce code n\'est pas un code de collection Yume.'); return; }
-  btn.disabled = true; const l = btn.textContent;
-  try {
-    for (const [id, , n] of xs) if (C.own[id]) C.own[id].n = Math.max(C.own[id].n, Math.min(n, 999));
-    const need = xs.filter(x => !C.own[x[0]]);
-    for (let i = 0; i < need.length; i += 50) {
-      btn.textContent = `${i} sur ${need.length}…`; const part = need.slice(i, i + 50);
-      const d = await gql(`query($ids:[Int]){Page(perPage:50){media(id_in:$ids,type:ANIME,isAdult:false){${CARD_F}}}}`, { ids: part.map(x => x[0]) });
-      for (const m of d.Page.media) { const x = part.find(y => y[0] === m.id); C.own[m.id] = { ...toCard(m, x[1]), n: Math.min(x[2], 999) }; }
-      saveCards();
-    }
-    saveCards(); $('cdCode').value = ''; toast(need.length ? `${need.length} carte${need.length > 1 ? 's' : ''} ajoutée${need.length > 1 ? 's' : ''} à ta collection` : 'Tu avais déjà toutes ces cartes');
-  } catch (err) { toast(errText(err)); }
-  btn.disabled = false; btn.textContent = l; drawCards();
-}
-
-/* Opening a booster: touch the pack, then each touch turns the next card over. */
-let pk = null;   // { xs: cards, i: how many are turned over }
-let packBusy = false;
-async function openPack() {
-  fillStock(); if (packBusy || !C.stock) return; packBusy = true; pk = null;
-  $('pkBody').innerHTML = `<div class="stage">${BACK}</div><p class="pk-l">Le booster s'ouvre…</p>`; openSheet($('pack'));
-  try {
-    const not = new Set(), qs = [0, 0, 0, 0].map(() => rollTier()); qs.push(C.pity >= PITY - 1 && !qs.includes(4) ? 4 : rollTier(2));   // the last card is rare or better
-    const xs = await drawRanks(qs.sort((a, b) => a - b).map(q => rankIn(q, not))); if (!xs.length) throw { code: 'api' };
-    for (const c of xs) { const { id, q, ...rest } = c; c.fresh = !C.own[id]; C.own[id] = { ...rest, n: (C.own[id]?.n || 0) + 1 }; }
-    C.stock--; C.opened++; C.pity = xs.some(c => c.q === 4) ? 0 : C.pity + 1; saveCards();
-    xs.forEach(c => { new Image().src = big(c.c); }); pk = { xs, i: 0 }; drawPack(); drawCards();
-  } catch (err) { $('pkBody').innerHTML = `<p class="warn">${esc(errText(err))} Ton booster n'est pas perdu.</p>`; }
-  packBusy = false;
-}
-function drawPack() {
-  const { xs, i } = pk, b = $('pkBody');
-  if (i > xs.length) {
-    b.innerHTML = `<div class="tgrid sum5">${xs.map(c => `<div>${tcard(c)}<span class="pk-f">${c.fresh ? 'Nouvelle' : 'En double'}</span></div>`).join('')}</div><div class="row">${C.stock ? `<button class="btn main" type="button" id="pkMore">Ouvrir un autre (${C.stock})</button>` : ''}<button class="btn ghost" type="button" data-close>Fermer</button></div>`;
-    b.querySelector('button').focus({ preventScroll: true }); return;
-  }
-  const c = xs[i - 1];
-  b.innerHTML = `<button class="stage ${c ? 'flip' : ''}" type="button" id="pkNext" aria-label="${i < xs.length ? 'Retourner la carte suivante' : 'Voir le booster en entier'}">${c ? tcard(c, { big: true }) : BACK}</button>
-    <p class="pk-l" aria-live="polite">${c ? `<b>${esc(c.t)}</b>${TIERS[c.q].l}, ${c.fresh ? 'nouvelle carte' : 'en double'}` : 'Touche la carte pour la retourner'}</p>
-    <div class="row" style="justify-content:space-between"><span class="muted">${i} sur ${xs.length}</span><button class="more" type="button" id="pkAll">Tout montrer</button></div>`;
-  $('pkNext').focus({ preventScroll: true });
-}
-$('pack').addEventListener('click', e => {
-  const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.close != null) shut($('pack'));
-  else if (t.id === 'pkNext') { pk.i++; drawPack(); } else if (t.id === 'pkAll') { pk.i = pk.xs.length + 1; drawPack(); } else if (t.id === 'pkMore') openPack();
-});
-
-/* A duel: five of your cards against five of the same rarity. Each card asks a question about its anime;
-   a right answer strikes with its attack, softened by the other card's defence. The rival is the app. */
-const STUDIOS = ['MAPPA', 'Kyoto Animation', 'ufotable', 'bones', 'MADHOUSE', 'WIT STUDIO', 'A-1 Pictures', 'CloverWorks', 'Toei Animation', 'Production I.G', 'TRIGGER', 'J.C. STAFF', 'Studio Pierrot', 'TMS Entertainment'];
-const LIFE = 200, RIVAL_OK = 0.6;
-let du = null;
-const TEAM_MAX = 60;
-function duelTeam() {
-  const xs = cards().sort((a, b) => a.p - b.p); if (xs.length < 5) return;
-  const kept = C.team.filter(id => C.own[id]).slice(0, 5); for (const c of xs) { if (kept.length >= 5) break; if (!kept.includes(c.id)) kept.push(c.id); }
-  du = { team: new Set(kept) };
-  const list = [...xs.filter(c => du.team.has(c.id)), ...xs.filter(c => !du.team.has(c.id))].slice(0, TEAM_MAX);
-  $('duBody').innerHTML = `<p style="margin:0">Choisis cinq cartes. Tu devras répondre à une question sur chacune : prends des animés que tu connais.</p><div class="tgrid pickc">${list.map(c => `<button type="button" data-team="${c.id}" aria-pressed="${du.team.has(c.id)}">${tcard(c)}</button>`).join('')}</div><div class="du-go"><button class="btn main" type="button" id="duStart"></button></div>`;
-  teamBtn(); openSheet($('duel')); $('duel').scrollTop = 0;
-}
-const teamBtn = () => { const n = du.team.size; $('duStart').disabled = n !== 5; $('duStart').textContent = n === 5 ? 'Commencer le duel' : `${n} carte${n > 1 ? 's' : ''} sur 5`; };
-async function duelStart() {
-  const mine = [...du.team].map(id => ({ id, q: tierOf(C.own[id].p), ...C.own[id] })); C.team = mine.map(c => c.id); saveCards();
-  $('duBody').innerHTML = wait('Ton rival choisit ses cartes…'); const my = du;
-  try {
-    const not = new Set(mine.map(c => c.p)), foe = await drawRanks(mine.map(c => rankIn(c.q, not))); if (foe.length < 5) throw { code: 'api' };
-    if (du !== my) return;
-    const kinds = mixUp(['who', 'year', 'studio', 'genre', 'eps']);
-    du = { mine: mixUp(mine), foe, i: 0, me: LIFE, him: LIFE, good: 0, kinds, pool: [...cards(), ...foe] }; duelRound();
-  } catch (err) { if (du === my) $('duBody').innerHTML = `<p class="warn">${esc(errText(err))}</p>`; }
-}
-// A question about one anime: the kind asked for, or the next one that this card can answer.
-function question(c, kind) {
-  const three = xs => mixUp([...new Set(xs)]).slice(0, 3), T = `« ${c.t} »`, near = baseName(c.t).split(' ').slice(0, 2).join(' ');
-  const make = {
-    who: () => c.ch && !norm(c.t).includes(norm(c.ch).split(' ')[0]) && { t: `Qui est un personnage de ${T} ?`, ok: c.ch, no: three(du.pool.filter(x => x.ch && x.ch !== c.ch && !baseName(x.t).startsWith(near)).map(x => x.ch)) },
-    year: () => c.y && { t: `En quelle année est sorti ${T} ?`, ok: String(c.y), no: three([-5, -4, -3, -2, -1, 1, 2, 3, 4, 5].map(d => c.y + d).filter(y => y <= new Date().getFullYear() + 1).map(String)) },
-    studio: () => c.st && { t: `Quel studio a animé ${T} ?`, ok: c.st, no: three([...STUDIOS, ...du.pool.map(x => x.st)].filter(x => x && norm(x) !== norm(c.st))) },
-    genre: () => c.g.length && { t: `Quel genre correspond à ${T} ?`, ok: c.g[rnd(c.g.length)], no: three(Object.values(GENRES).filter(g => !c.g.includes(g))) },
-    eps: () => c.f === 'TV' && c.e > 1 && { t: `Combien d'épisodes a ${T} ?`, ok: String(c.e), no: three([c.e - 2, c.e - 1, c.e + 1, c.e + 2, c.e + 12, c.e * 2, Math.round(c.e / 2)].filter(x => x > 1 && x !== c.e).map(String)) },
-  };
-  for (const k of [kind, 'studio', 'year', 'genre', 'eps', 'who']) { const q = make[k](); if (q && q.no.length === 3) return { ...q, xs: mixUp([q.ok, ...q.no]) }; }
-}
-const hit = (a, b) => Math.round(atk(a) * (1 - def(b) / 200));
-const life = (l, v) => `<div class="hp-l"><span>${l}</span><b>${Math.max(0, v)}</b><i><u style="width:${Math.max(0, v) / LIFE * 100}%"></u></i></div>`;
-const duelHead = () => `<div class="du-h">${life('Toi', du.me)}${life('Rival', du.him)}</div><div class="du-c">${tcard(du.mine[du.i])}<span aria-hidden="true">contre</span>${tcard(du.foe[du.i])}</div>`;
-function duelRound() {
-  const c = du.mine[du.i]; du.q = question(c, du.kinds[du.i]) || { t: 'Prêt pour la suite ?', ok: 'Oui', xs: ['Oui'] };
-  $('duBody').innerHTML = `${duelHead()}<div class="du-q"><p class="muted">Carte ${du.i + 1} sur 5</p><h3 tabindex="-1" id="duQ">${esc(du.q.t)}</h3><div class="du-a">${du.q.xs.map(x => `<button class="btn ghost" type="button" data-ans="${esc(x)}">${esc(x)}</button>`).join('')}</div><div id="duR" aria-live="polite"></div></div>`;
-  $('duel').scrollTop = 0; $('duQ').focus({ preventScroll: true });
-}
-function duelAnswer(x) {
-  if (du.done === du.i) return; du.done = du.i;
-  const a = du.mine[du.i], b = du.foe[du.i], ok = x === du.q.ok, his = Math.random() < RIVAL_OK, d1 = hit(a, b), d2 = hit(b, a), say = [];
-  if (ok) { du.good++; du.him -= d1; say.push(`Bonne réponse : tu retires ${d1} points au rival.`); } else say.push(`Raté, c'était « ${du.q.ok} ».`);
-  if (his && du.him > 0) { du.me -= d2; say.push(`Le rival répond juste et te retire ${d2} points.`); } else if (du.him > 0) say.push('Le rival se trompe.');
-  const end = du.me <= 0 || du.him <= 0 || du.i === 4;
-  for (const btn of $('duBody').querySelectorAll('[data-ans]')) { btn.disabled = true; if (btn.dataset.ans === du.q.ok) { btn.classList.add('good'); btn.insertAdjacentHTML('afterbegin', CHECK); } else if (btn.dataset.ans === x) btn.classList.add('bad'); }
-  $('duBody').querySelector('.du-h').innerHTML = life('Toi', du.me) + life('Rival', du.him);
-  $('duR').innerHTML = `<p>${esc(say.join(' '))}</p><button class="btn main" type="button" id="${end ? 'duEnd' : 'duNext'}">${end ? 'Voir le résultat' : 'Carte suivante'}</button>`;
-  const go = $('duR').querySelector('button'); go.focus({ preventScroll: true }); go.scrollIntoView({ block: 'nearest' });
-}
-function duelEnd() {
-  const win = du.me > du.him, tie = du.me === du.him, gain = win ? (du.good === 5 ? 2 : 1) : 0;
-  if (gain) { fillStock(); C.stock += gain; C.won++; saveCards(); }
-  $('duBody').innerHTML = `<div class="du-e"><h3>${win ? 'Duel gagné' : tie ? 'Égalité' : 'Duel perdu'}</h3><p>${Math.max(0, du.me)} points pour toi, ${Math.max(0, du.him)} pour le rival. ${du.good} bonne${du.good > 1 ? 's' : ''} réponse${du.good > 1 ? 's' : ''}.</p>${gain ? `<p><b>${gain > 1 ? 'Deux boosters' : 'Un booster'}</b> de plus dans ta réserve.</p>` : ''}
-    <div class="row">${gain ? '<button class="btn main" type="button" id="duPack">Ouvrir un booster</button>' : ''}<button class="btn ${gain ? 'ghost' : 'main'}" type="button" id="duAgain">Refaire un duel</button></div></div>`;
-  du = null; drawCards(); $('duBody').querySelector('button').focus({ preventScroll: true });
-}
-$('duel').addEventListener('click', e => {
-  const t = e.target.closest('button'); if (!t) return;
-  if (t.dataset.close != null) shut($('duel'));
-  else if (t.dataset.team) { const id = +t.dataset.team; if (!du.team.delete(id)) { if (du.team.size >= 5) { toast('Cinq cartes au maximum : retires-en une d\'abord'); return; } du.team.add(id); } t.setAttribute('aria-pressed', du.team.has(id)); teamBtn(); }
-  else if (t.id === 'duStart') duelStart(); else if (t.dataset.ans != null) duelAnswer(t.dataset.ans);
-  else if (t.id === 'duNext') { du.i++; duelRound(); } else if (t.id === 'duEnd') duelEnd(); else if (t.id === 'duAgain') duelTeam();
-  else if (t.id === 'duPack') { shut($('duel')); setTimeout(openPack, 260); }
-});
-$('duel').addEventListener('close', () => { du = null; });
 
 /* ---------- theme: colour and light / dark ---------- */
 // « Selon l'animé » takes the colour of the anime at the top (AniList gives one per poster), like Spotify.
@@ -1908,7 +1705,7 @@ $('account').addEventListener('click', async e => {
 // back gesture — a swipe from the left or right edge — closes it instead of leaving the app.
 let depth = 0, ignorePop = false, pickedStep = false;
 if (history.state?.sheet) history.replaceState(null, '');   // a reload leaves no sheet open
-const SHEETS = () => [$('trailer'), $('detail'), $('peek'), $('pack'), $('duel'), $('pick'), $('add'), $('account'), $('theme')];
+const SHEETS = () => [$('trailer'), $('detail'), $('peek'), $('pick'), $('add'), $('account'), $('theme')];
 function openSheet(d) {
   if (d.open) return;
   d.classList.remove('closing'); d.style.transform = '';
@@ -1989,7 +1786,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-account]')) { drawAccount(); openSheet($('account')); }
 });
 $('trailer').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('trailer')); });
-for (const d of [$('add'), $('detail'), $('account'), $('pick'), $('peek'), $('trailer'), $('pack'), $('duel')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
+for (const d of [$('add'), $('detail'), $('account'), $('pick'), $('peek'), $('trailer')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
 $('add').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('add')); });
 function openAdd(which) { setTab(which === 'many'); openSheet($('add')); (which === 'many' ? $('manyText') : $('oneTitle')).focus(); }
 function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tabMany').setAttribute('aria-selected', many); $('paneOne').hidden = many; $('paneMany').hidden = !many; }
