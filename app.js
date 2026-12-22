@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222145459';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222202634';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -553,7 +553,7 @@ function render() {
     const every = filter === 'all' || filter === 'fav', gs = visible().filter(g => filter !== 'fav' || isFav(g)), cats = every ? CATS : CATS.filter(c => c.k === filter);
     $('board').innerHTML = cats.map(c => {
       const xs = gs.filter(g => g.cat === c.k); if (!xs.length && every) return '';
-      const dice = c.k === 'todo' && filter !== 'fav' && cnt.todo > 1 ? `<button class="btn ghost dice" type="button" data-pick>${DICE}On regarde quoi ?</button>` : '';
+      const dice = c.k === 'todo' && filter !== 'fav' && cnt.todo > 1 ? `<button class="btn ghost dice" type="button" data-lot>${DICE}On regarde quoi ?</button>` : '';
       const body = xs.length ? `${dice}<div class="grid">${xs.map(card).join('')}</div>` : "<p class=\"muted\">Rien ici pour l'instant.</p>";
       // In « Tout » each category folds away (and stays folded), so the list stays short.
       if (filter === 'all') return `<details class="cat" data-cat="${c.k}" style="--c:var(--c-${c.k})" ${catShut.has(c.k) ? '' : 'open'}><summary class="cat-h"><h2>${c.l}</h2><span class="n">${xs.length}</span><span class="chev" aria-hidden="true"></span><small>${c.d}</small></summary>${body}</details>`;
@@ -1387,7 +1387,7 @@ $('pick').addEventListener('click', e => {
   if (t.id === 'pickGo') return void drawLot();
   if (t.dataset.pickopen) { openDetail(t.dataset.pickopen); shut($('pick')); }
 });
-document.addEventListener('click', e => { if (e.target.closest('[data-pick]')) { pickLast = 0; drawPick(); openSheet($('pick')); } });
+document.addEventListener('click', e => { if (e.target.closest('[data-lot]')) { pickLast = 0; drawPick(); openSheet($('pick')); } });
 
 /* ---------- « Moi »: what you have watched ---------- */
 const nf = n => n.toLocaleString('fr-BE');
