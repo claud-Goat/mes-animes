@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222204211';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222204422';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1112,7 +1112,7 @@ function fitRail(r) {
 const fitRails = box => box.querySelectorAll('.rail').forEach(fitRail);
 {
   const sized = new ResizeObserver(es => es.forEach(e => fitRails(e.target))), drawn = new MutationObserver(ms => new Set(ms.map(m => m.target)).forEach(fitRails));
-  for (const box of [$('recOut'), $('frOut'), $('meOut')]) { sized.observe(box); drawn.observe(box, { childList: true }); }
+  for (const box of [$('recOut'), $('meOut')]) { sized.observe(box); drawn.observe(box, { childList: true }); }
 }
 document.addEventListener('scroll', e => { const r = e.target.parentElement; if (r?.classList.contains('rail')) fitRail(r); }, { capture: true, passive: true });
 document.addEventListener('click', e => {
@@ -1204,7 +1204,7 @@ $('recBtn').addEventListener('click', async () => {
   } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
   finally { $('recBtn').disabled = false; if (recMore) { recMore = false; $('recBtn').click(); } }
 });
-for (const box of [$('recOut'), $('frOut')]) box.addEventListener('click', async e => {
+for (const box of [$('recOut')]) box.addEventListener('click', async e => {
   const syn = e.target.closest('.syn');
   if (syn) {
     for (const o of box.querySelectorAll('.syn.open')) if (o !== syn) o.classList.remove('open');
@@ -1467,6 +1467,10 @@ function drawMe() {
 }
 
 /* ---------- « Moi »: compare with a friend ---------- */
+// The whole list of the other one comes in one request, and is grouped by series like yours. Three views:
+// what only they have, what you share, what only you have; each cut into categories that fold away.
+const CMP_F = 'id title{romaji english userPreferred} format status episodes startDate{year month day} nextAiringEpisode{episode airingAt} coverImage{large color} genres popularity isAdult relations{edges{relationType node{id type format status}}}';
+let cmp = null;   // { who, his: entries, media, total, tab, genres, all: sections shown whole, added }
 $('frName').value = LS.get('ma.friend', '');
 $('frForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -1474,43 +1478,118 @@ $('frForm').addEventListener('submit', async e => {
   if (!name) { out.innerHTML = '<p class="warn">Écris son pseudo AniList.</p>'; $('frName').focus(); return; }
   $('frGo').disabled = true; out.innerHTML = wait('Je regarde sa liste…');
   try {
-    const d = await gql('query($n:String){MediaListCollection(userName:$n,type:ANIME){user{name} lists{isCustomList entries{mediaId status score(format:POINT_100)}}}}', { n: name });
+    const d = await gql(`query($n:String){MediaListCollection(userName:$n,type:ANIME){user{name} lists{isCustomList entries{mediaId status score(format:POINT_100) media{${CMP_F}}}}}}`, { n: name });
     LS.set('ma.friend', name);
-    const who = d.MediaListCollection.user?.name || name, his = new Map();
-    for (const l of d.MediaListCollection.lists || []) if (!l.isCustomList) for (const x of l.entries) his.set(x.mediaId, { n: Math.round((x.score || 0) / 5), st: x.status });
-    if (!his.size) { out.innerHTML = `<p class="muted">La liste de ${esc(who)} est vide pour l'instant.</p>`; return; }
-    const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id)));
-    const both = gs.map(g => { const h = g.seasons.map(s => his.get(s.m.id)).filter(Boolean), ns = h.map(x => x.n).filter(Boolean); return h.length ? { g, me: g.cat !== 'todo', him: h.some(x => x.st !== 'PLANNING'), a: noteOf(g), b: ns.length ? Math.round(ns.reduce((x, y) => x + y, 0) / ns.length) : 0 } : null; }).filter(Boolean);
-    const say = o => o.a || o.b ? `Toi ${o.a || '–'}, ${who} ${o.b || '–'}` : 'Vu tous les deux';
-    const love = both.filter(o => o.a >= 15 && o.b >= 15).sort((x, y) => y.a + y.b - x.a - x.b), clash = both.filter(o => o.a && o.b && Math.abs(o.a - o.b) >= 4).sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b));
-    const rest = both.filter(o => o.me && o.him && !love.includes(o) && !clash.includes(o));
-    // The watchlists: what neither of you has begun, and what only one of you has seen.
-    const wish = both.filter(o => !o.me && !o.him), heSaw = both.filter(o => !o.me && o.him).sort((x, y) => y.b - x.b), iSaw = both.filter(o => o.me && !o.him).sort((x, y) => y.a - x.a);
-    // What your friend has and you do not: what they saw (the best noted first), then what they plan to watch, the most popular first.
-    const fresh = async (keep, order) => {
-      const ids = [...his].filter(([id, x]) => !mine.has(id) && keep(x)).sort((a, b) => b[1].n - a[1].n).slice(0, 100).map(x => x[0]); if (!ids.length) return [];
-      const r = await gql(`query($ids:[Int]){a:Page(perPage:50){media(id_in:$ids,type:ANIME,isAdult:false,sort:POPULARITY_DESC){${REC_D}}} b:Page(page:2,perPage:50){media(id_in:$ids,type:ANIME,isAdult:false,sort:POPULARITY_DESC){${REC_D}}}}`, { ids });
-      return [...r.a.media, ...r.b.media].filter(x => !isSequel(x)).sort(order).slice(0, 15);
-    };
-    const pop = (x, y) => y.popularity - x.popularity;
-    const recs = await fresh(x => x.st !== 'DROPPED' && x.st !== 'PLANNING', (x, y) => his.get(y.id).n - his.get(x.id).n || pop(x, y)), plans = await fresh(x => x.st === 'PLANNING', pop);
-    await beLook([...recs, ...plans].map(recItem));
-    const mineBest = gs.filter(g => noteOf(g) >= 15 && !both.some(o => o.g.root === g.root)).sort((a, b) => noteOf(b) - noteOf(a)).slice(0, 12);
-    out.innerHTML = `<p class="me-h">${both.length ? `<b>${both.length} animé${both.length > 1 ? 's' : ''} en commun</b> avec ${esc(who)}, dont ${wish.length ? `<b>${wish.length} à regarder</b>` : 'aucun à regarder'} tous les deux.` : `Aucun animé en commun avec ${esc(who)} pour l'instant.`}</p>
-      ${miniShelf('À regarder tous les deux', 'Dans vos deux listes, pas encore commencés : à voir ensemble ?', wish.map(o => mini(o.g, o.g.rel.length ? `${o.g.rel.length} ${o.g.rel.every(isFilmS) ? 'film' : 'saison'}${o.g.rel.length > 1 ? 's' : ''}` : 'Pas encore sorti')))}
-      ${recs.length ? shelfHtml({ t: `À découvrir chez ${who}`, sub: 'Dans sa liste, pas encore dans la tienne', items: recs }) : ''}
-      ${miniShelf('Adorés tous les deux', '15/20 ou plus des deux côtés', love.map(o => mini(o.g, say(o))))}
-      ${miniShelf('Pas d\'accord', 'Au moins 4 points d\'écart', clash.map(o => mini(o.g, say(o))))}
-      ${miniShelf(love.length || clash.length ? 'Aussi en commun' : 'En commun', '', rest.map(o => mini(o.g, say(o))))}
-      ${miniShelf(`${who} l'a vu, toi pas encore`, 'Dans ta liste « À regarder »', heSaw.map(o => mini(o.g, o.b ? `${who} : ${o.b}/20` : 'Pas noté')))}
-      ${miniShelf(`Tu l'as vu, ${who} pas encore`, 'Dans sa liste « À regarder »', iSaw.map(o => mini(o.g, o.a ? `Toi : ${o.a}/20` : CAT[o.g.cat].l)))}
-      ${plans.length ? shelfHtml({ t: `Ce que ${who} veut regarder`, sub: 'Dans sa liste « À regarder », pas encore dans la tienne', items: plans }) : ''}
-      ${miniShelf(`À conseiller à ${who}`, 'Tes mieux notés, absents de sa liste', mineBest.map(g => mini(g, noteOf(g) + '/20')))}`;
-    fillLangs();
+    const who = d.MediaListCollection.user?.name || name, his = new Map(), hm = new Map();
+    for (const l of d.MediaListCollection.lists || []) if (!l.isCustomList) for (const x of l.entries) {
+      if (!x.media || x.media.isAdult) continue;
+      his.set(x.mediaId, { n: Math.round((x.score || 0) / 5), st: x.status }); hm.set(x.mediaId, { ...slim(x.media), pop: x.media.popularity || 0 });
+    }
+    if (!his.size) { cmp = null; out.innerHTML = `<p class="muted">La liste de ${esc(who)} est vide pour l'instant.</p>`; return; }
+    cmp = { who, his, media: hm, tab: 'his', genres: new Set(), all: new Set(), added: new Set() };
+    drawCmp();
   } catch (err) {
-    out.innerHTML = `<p class="warn">${/not found/i.test(err?.message || '') ? 'Aucun compte AniList à ce nom : vérifie le pseudo.' : /private/i.test(err?.message || '') ? 'Sa liste est privée : il faut la rendre publique dans les réglages AniList.' : esc(errText(err))}</p>`;
+    cmp = null; out.innerHTML = `<p class="warn">${/not found/i.test(err?.message || '') ? 'Aucun compte AniList à ce nom : vérifie le pseudo.' : /private/i.test(err?.message || '') ? 'Sa liste est privée : il faut la rendre publique dans les réglages AniList.' : esc(errText(err))}</p>`;
   } finally { $('frGo').disabled = false; }
 });
+const avg20 = xs => { const ns = xs.map(x => x.n).filter(Boolean); return ns.length ? Math.round(ns.reduce((a, b) => a + b, 0) / ns.length) : 0; };
+// The series only they have: their seasons put together, with the same cuts as in your list.
+function theirGroups(mine) {
+  const { his, media: hm } = cmp, near = new Map([...hm.keys()].map(id => [id, new Set()])), seen = new Set(), out = [];
+  for (const m of hm.values()) for (const r of m.rel) {
+    const o = hm.get(r.id); if (!o || !MAIN.has(m.format) || !MAIN.has(o.format) || stray(m, o) || (r.t === 'SEQUEL' ? apart(m, o) : apart(o, m))) continue;
+    near.get(m.id).add(o.id); near.get(o.id).add(m.id);
+  }
+  for (const id of hm.keys()) {
+    if (seen.has(id)) continue;
+    const xs = [], stack = [id]; while (stack.length) { const x = stack.pop(); if (seen.has(x)) continue; seen.add(x); xs.push(hm.get(x)); stack.push(...near.get(x)); }
+    if (xs.some(m => mine.has(m.id))) continue;
+    xs.sort((a, b) => dateKey(a) - dateKey(b));
+    const es = xs.map(m => his.get(m.id)), is = (...k) => es.some(x => k.includes(x.st)), first = xs[0], films = xs.filter(m => m.format === 'MOVIE').length, tv = xs.length - films;
+    const st = !MAIN.has(first.format) ? 'extra' : is('CURRENT', 'REPEATING', 'PAUSED') || (is('COMPLETED') && is('PLANNING')) ? 'cur' : is('COMPLETED') ? 'seen' : is('DROPPED') ? 'drop' : 'plan';
+    out.push({ id: first.id, st, name: short(first.title), title: first.title, cover: first.cover, color: first.color, n: avg20(es), pop: Math.max(...xs.map(m => m.pop)), allGenres: [...new Set(xs.flatMap(m => m.genres))],
+      size: st === 'extra' ? ({ OVA: 'OAV', SPECIAL: 'Spécial', MUSIC: 'Clip' }[first.format] || 'Spécial') : [tv && `${tv} saison${tv > 1 ? 's' : ''}`, films && `${films} film${films > 1 ? 's' : ''}`].filter(Boolean).join(', ') });
+  }
+  return out.sort((a, b) => b.n - a.n || b.pop - a.pop);
+}
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>', PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const theirCard = g => { const ok = cmp.added.has(g.id); return `<div class="hc"><button class="mini" type="button" data-peek="${g.id}">${poster(g, true)}<b>${esc(g.name)}</b><span>${esc([g.n && g.n + '/20', g.size].filter(Boolean).join(', '))}</span></button><span class="hp"><button type="button" data-cadd="${g.id}" ${ok ? 'disabled' : ''} aria-label="${ok ? 'Ajouté : ' : 'Ajouter à « À regarder » : '}${esc(g.name)}">${ok ? CHECK : PLUS}</button></span></div>`; };
+function drawCmp() {
+  if (!cmp) return;
+  const { who, his, tab } = cmp, gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id)));
+  const both = [], onlyMe = [];
+  for (const g of gs) {
+    const h = g.seasons.map(s => his.get(s.m.id)).filter(Boolean);
+    if (h.length) both.push({ g, me: g.cat !== 'todo', him: h.some(x => x.st !== 'PLANNING'), a: noteOf(g), b: avg20(h) }); else onlyMe.push(g);
+  }
+  const theirs = theirGroups(mine), sizeOf = g => g.rel.length ? `${g.rel.length} ${g.rel.every(isFilmS) ? 'film' : 'saison'}${g.rel.length > 1 ? 's' : ''}` : 'Pas encore sorti';
+  const say = o => o.a || o.b ? `Toi ${o.a || '–'}, ${who} ${o.b || '–'}` : 'Pas noté', top = xs => xs.sort((x, y) => y.a + y.b - x.a - x.b);
+  const pair = (f, sub) => top(both.filter(f)).map(o => ({ g: o.g, html: mini(o.g, sub(o)) }));
+  const isLove = o => o.me && o.him && o.a >= 15 && o.b >= 15, isClash = o => o.me && o.him && !isLove(o) && o.a && o.b && Math.abs(o.a - o.b) >= 4;
+  const they = k => theirs.filter(g => g.st === k).map(g => ({ g, html: theirCard(g) }));
+  const secs = tab === 'his' ? [
+    ['plan', 'À regarder', `Ce que ${who} prévoit de voir`, 'todo', they('plan')], ['cur', 'En cours', `Ce que ${who} regarde ou a mis en pause`, 'watching', they('cur')],
+    ['seen', 'Déjà vu', 'Les mieux notés d\'abord', 'done', they('seen')], ['drop', 'Abandonné', `Ce que ${who} n'a pas fini`, 'todo', they('drop')], ['extra', 'OAV et spéciaux', 'Les épisodes à part', 'waiting', they('extra')],
+  ] : tab === 'both' ? [
+    ['wish', 'À regarder tous les deux', 'Pas encore commencés : à voir ensemble ?', 'todo', pair(o => !o.me && !o.him, o => sizeOf(o.g))],
+    ['hesaw', `${who} l'a vu, toi pas encore`, 'Dans ta liste « À regarder »', 'watching', pair(o => !o.me && o.him, o => o.b ? `${who} : ${o.b}/20` : 'Pas noté')],
+    ['isaw', `Tu l'as vu, ${who} pas encore`, 'Dans sa liste « À regarder »', 'waiting', pair(o => o.me && !o.him, o => o.a ? `Toi : ${o.a}/20` : CAT[o.g.cat].l)],
+    ['love', 'Adorés tous les deux', '15/20 ou plus des deux côtés', 'done', pair(isLove, say)], ['clash', 'Pas d\'accord', 'Au moins 4 points d\'écart', 'watching', pair(isClash, say)],
+    ['rest', 'Vus tous les deux', '', 'done', pair(o => o.me && o.him && !isLove(o) && !isClash(o), say)],
+  ] : CATS.map(c => ['m-' + c.k, c.l, '', c.k, onlyMe.filter(g => g.cat === c.k).sort((a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated).map(g => ({ g, html: mini(g, noteOf(g) ? noteOf(g) + '/20' : sizeOf(g)) }))]);
+  // The genres of this view, as chips; several can be on at once.
+  const n = {}; for (const s of secs) for (const x of s[4]) for (const k of x.g.allGenres) n[k] = (n[k] || 0) + 1;
+  for (const k of cmp.genres) if (!n[k]) cmp.genres.delete(k);
+  const chips = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr')).map(([k, v]) => `<button class="chip" type="button" data-cg="${esc(k)}" aria-pressed="${cmp.genres.has(k)}">${esc(k)} ${v}</button>`).join('');
+  const fits = x => [...cmp.genres].every(k => x.g.allGenres.includes(k)), N = 12;
+  const body = secs.map(([k, t, sub, c, xs]) => {
+    const ys = xs.filter(fits); if (!ys.length) return '';
+    const whole = cmp.all.has(k) || ys.length <= N + 3, id = 'cmp-' + k;
+    return `<details class="cat cmp" data-cat="${id}" style="--c:var(--c-${c})" ${catShut.has(id) ? '' : 'open'}><summary class="cat-h"><h3>${esc(t)}</h3><span class="n">${ys.length}</span><span class="chev" aria-hidden="true"></span>${sub ? `<small>${esc(sub)}</small>` : ''}</summary><div class="cgrid">${(whole ? ys : ys.slice(0, N)).map(x => x.html).join('')}</div>${whole ? '' : `<button class="btn ghost sm" type="button" data-call="${k}">Voir les ${ys.length - N} autres</button>`}</details>`;
+  }).join('');
+  const tabs = [['his', `Chez ${who}`, theirs.length, `Dans la liste de ${who}, pas dans la tienne. Touche une affiche pour lire le résumé.`], ['both', 'En commun', both.length, 'Dans vos deux listes.'], ['mine', 'Chez toi', onlyMe.length, `Dans ta liste, pas dans celle de ${who}.`]];
+  $('frOut').innerHTML = `<div class="tabs ctabs" role="group" aria-label="Comparaison avec ${esc(who)}">${tabs.map(([k, l, x]) => `<button class="tab" type="button" data-ct="${k}" aria-pressed="${tab === k}"><span>${esc(l)}</span><sup>${x}</sup></button>`).join('')}</div>
+    <p class="muted cwhat">${esc(tabs.find(t => t[0] === tab)[3])}</p>
+    ${chips ? `<div class="chips" role="group" aria-label="Genres">${chips}</div>` : ''}
+    ${body || `<p class="muted">${cmp.genres.size ? 'Rien avec tous ces genres : décoches-en un.' : tab === 'his' ? `Tu as déjà tout ce qu'il y a dans la liste de ${esc(who)}.` : tab === 'both' ? `Rien en commun avec ${esc(who)} pour l'instant.` : `${esc(who)} a déjà tous tes animés dans sa liste.`}</p>`}`;
+}
+$('frOut').addEventListener('click', e => {
+  const t = e.target.closest('button'); if (!t || !cmp) return;
+  const again = sel => { const c = $('frOut').querySelector('.chips'), x = c?.scrollLeft || 0; drawCmp(); const d = $('frOut').querySelector('.chips'); if (d) d.scrollLeft = x; $('frOut').querySelector(sel)?.focus({ preventScroll: true }); };
+  if (t.dataset.ct) { cmp.tab = t.dataset.ct; again(`[data-ct="${cmp.tab}"]`); }
+  else if (t.dataset.cg) { const k = t.dataset.cg; if (!cmp.genres.delete(k)) cmp.genres.add(k); again(`[data-cg="${CSS.escape(k)}"]`); }
+  else if (t.dataset.call) { const k = t.dataset.call; cmp.all.add(k); again(`[data-cat="cmp-${k}"]>summary`); }
+  else if (t.dataset.peek) peek(+t.dataset.peek);
+  else if (t.dataset.cadd) addTheirs(+t.dataset.cadd);
+});
+// Put one of their anime in your « À regarder », with its whole series.
+async function addTheirs(id) {
+  const all = () => document.querySelectorAll(`[data-cadd="${id}"]`), big = b => b.classList.contains('btn');
+  all().forEach(b => { b.disabled = true; b.innerHTML = '<span class="spin"></span>'; });
+  try {
+    await expand([id], 0); await addFranchise(chainOf(id).map(m => m.id), []); cmp?.added.add(id);
+    all().forEach(b => { b.innerHTML = big(b) ? 'Ajouté' : CHECK; }); render(); toast(`« ${media[id]?.title || 'Animé'} » ajouté dans « À regarder »`);
+  } catch (err) { all().forEach(b => { b.disabled = false; b.innerHTML = big(b) ? '+ À regarder' : PLUS; }); toast(errText(err)); }
+}
+// A look at one of their anime before adding it: the summary, where it is in Belgium, the languages, the trailer.
+let peekN = 0;
+async function peek(id) {
+  const my = ++peekN, m = cmp.media.get(id), x = cmp.his.get(id), who = cmp.who;
+  const st = { PLANNING: 'dans sa liste « À regarder »', CURRENT: 'en train de le regarder', REPEATING: 'en train de le revoir', PAUSED: 'en pause', COMPLETED: 'déjà vu', DROPPED: 'abandonné' }[x.st];
+  $('peTitle').textContent = m.title; $('peMeta').textContent = [m.year, m.genres.slice(0, 3).join(', ')].filter(Boolean).join(' / ');
+  const head = more => `<div class="pe">${poster(m, true)}<div><p><b>${esc(who)}</b> : ${st}${x.n ? `, noté ${x.n}/20` : ''}</p>${more}</div></div>`;
+  $('peBody').innerHTML = head('') + wait('Je cherche les infos…'); openSheet($('peek'));
+  try {
+    const r = (await gql(`query($id:Int){Media(id:$id){${REC_D}}}`, { id })).Media;
+    await Promise.all([beLook([recItem(r)]).catch(() => {}), loadDubs([id]).catch(() => {})]);
+    if (my !== peekN) return;
+    const ps = beOf(id) || aniBE(r).length ? recPlats(r) : [], ok = cmp?.added.has(id), en = plainText(r.description); let txt = beOf(id)?.fr || trDone['m' + id] || '';
+    $('peBody').innerHTML = head(`<div class="tags">${ps.map(n => `<span class="tag${/crunchyroll/i.test(n) ? ' cr' : ''}">${esc(n)}</span>`).join('') || '<span class="muted">Pas en streaming en Belgique</span>'}</div>${langBox([id], ps.length ? subsOf(ps) : '')}`)
+      + `<p id="peSum">${txt ? esc(txt) : en ? 'Traduction du résumé…' : 'Pas de résumé.'}</p><div class="row"><button class="btn main" type="button" data-cadd="${id}" ${ok ? 'disabled' : ''}>${ok ? 'Ajouté' : '+ À regarder'}</button>${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, m.title)}</div>`;
+    if (!txt && en) { try { txt = await toFrench('m' + id, en); } catch { txt = en; } if (my === peekN) $('peSum').textContent = txt; }
+  } catch (err) { if (my === peekN) $('peBody').innerHTML = head('') + `<p class="warn">${esc(errText(err))}</p>`; }
+}
+$('peek').addEventListener('click', e => { const t = e.target.closest('button'); if (!t) return; if (t.dataset.close != null) shut($('peek')); else if (t.dataset.cadd) addTheirs(+t.dataset.cadd); });
 
 /* ---------- theme: colour and light / dark ---------- */
 // « Selon l'animé » takes the colour of the anime at the top (AniList gives one per poster), like Spotify.
@@ -1625,7 +1704,7 @@ $('account').addEventListener('click', async e => {
 // back gesture — a swipe from the left or right edge — closes it instead of leaving the app.
 let depth = 0, ignorePop = false, pickedStep = false;
 if (history.state?.sheet) history.replaceState(null, '');   // a reload leaves no sheet open
-const SHEETS = () => [$('trailer'), $('detail'), $('pick'), $('add'), $('account'), $('theme')];
+const SHEETS = () => [$('trailer'), $('detail'), $('peek'), $('pick'), $('add'), $('account'), $('theme')];
 function openSheet(d) {
   if (d.open) return;
   d.classList.remove('closing'); d.style.transform = '';
@@ -1706,7 +1785,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-account]')) { drawAccount(); openSheet($('account')); }
 });
 $('trailer').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('trailer')); });
-for (const d of [$('add'), $('detail'), $('account'), $('pick'), $('trailer')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
+for (const d of [$('add'), $('detail'), $('account'), $('pick'), $('peek'), $('trailer')]) d.addEventListener('click', e => { if (e.target === d) shut(d); });
 $('add').addEventListener('click', e => { if (e.target.closest('[data-close]')) shut($('add')); });
 function openAdd(which) { setTab(which === 'many'); openSheet($('add')); (which === 'many' ? $('manyText') : $('oneTitle')).focus(); }
 function setTab(many) { $('tabOne').setAttribute('aria-selected', !many); $('tabMany').setAttribute('aria-selected', many); $('paneOne').hidden = many; $('paneMany').hidden = !many; }

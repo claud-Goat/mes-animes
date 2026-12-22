@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261222204211">
+<link rel="stylesheet" href="style.css?v=20261222204422">
 </head>
 <body>
 <header>
@@ -146,6 +146,15 @@
   <div class="db" id="pickBody"></div>
 </dialog>
 
+<dialog id="peek" aria-labelledby="peTitle">
+  <div class="dh plain">
+    <h2 id="peTitle"></h2>
+    <p id="peMeta"></p>
+    <button class="x" type="button" data-close aria-label="Fermer">×</button>
+  </div>
+  <div class="db" id="peBody"></div>
+</dialog>
+
 <dialog id="trailer" aria-labelledby="trTitle">
   <div class="dh plain">
     <h2 id="trTitle"></h2>
@@ -172,6 +181,6 @@
   <button type="button" data-page data-f="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Moi</button>
 </nav>
 <div id="toast" role="status"></div>
-<script src="app.js?v=20261222204211"></script>
+<script src="app.js?v=20261222204422"></script>
 </body>
 </html>
