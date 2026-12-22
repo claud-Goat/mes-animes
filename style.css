@@ -295,7 +295,7 @@ details.cat[open]::details-content{opacity:1}
 .shelf .rec{scroll-snap-align:start}
 .rec .syn{margin:0;font-size:13px;line-height:1.4;color:var(--soft);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;line-clamp:4;overflow:hidden;cursor:pointer}
 .rec .syn{min-height:5.6em}
-.rec .syn.open{display:block;-webkit-line-clamp:unset;line-clamp:none;max-height:14em;overflow-y:auto;overscroll-behavior:contain}
+.rec .syn.open{display:block;-webkit-line-clamp:unset;line-clamp:none;overflow:visible}
 .shelf .row{align-items:start}
 @media(max-width:600px){
   .shelf .row{grid-auto-columns:42%;margin-inline:-16px;padding-inline:16px;scroll-padding-inline:16px}

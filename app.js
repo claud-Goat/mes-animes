@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222202634';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222202847';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -444,7 +444,7 @@ function visible() {
   return gs;
 }
 function poster(g, small, note, fav) {
-  return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span>${fav ? `<span class="hf" title="Favori">${HEART}<span class="vh">Favori</span></span>` : ''}${note ? `<span class="nt" aria-label="Ma note : ${note} sur 20">${note}<small>/20</small></span>` : ''}<span class="ttl">${esc(g.name)}</span>`}</div>`;
+  return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span>${fav ? `<span class="hf" title="Favori">${HEART}<span class="vh">Favori</span></span>` : ''}${note ? `<span class="nt" aria-label="Ma note : ${note} sur 20">${note}<small>/20</small></span>` : ''}<span class="ttl">${esc(g.name || g.title)}</span>`}</div>`;
 }
 /* ---------- languages: dubbing and subtitles ---------- */
 // AniList does not say which languages a platform offers, but it credits the voice actors of each dub.
@@ -1154,6 +1154,7 @@ $('recBtn').addEventListener('click', async () => {
 for (const box of [$('recOut'), $('frOut')]) box.addEventListener('click', async e => {
   const syn = e.target.closest('.syn');
   if (syn) {
+    for (const o of box.querySelectorAll('.syn.open')) if (o !== syn) o.classList.remove('open');
     syn.classList.toggle('open');
     if (syn.lang === 'en' && syn.classList.contains('open') && !syn.dataset.busy) {
       syn.dataset.busy = '1'; const en = syn.textContent; syn.textContent = 'Traduction…';
