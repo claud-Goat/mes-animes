@@ -9,26 +9,33 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261220114244">
+<link rel="stylesheet" href="style.css?v=20261222144433">
 </head>
 <body>
 <header>
   <div class="wrap">
     <div class="top">
-      <div>
-        <h1 class="brand"><svg class="logo" viewBox="0 0 96 96" aria-hidden="true"><defs><clipPath id="lgp"><path d="M32 22 Q28 20 28 25 L28 71 Q28 76 32 74 L74 51 Q78 48 74 45 Z"/></clipPath></defs><rect width="96" height="96" rx="22" fill="#0F2747"/><g clip-path="url(#lgp)"><rect x="20" y="15" width="60" height="66" fill="#E8B84A"/><g stroke="#C7922C" stroke-width="2.2"><path d="M20 14 L80 26 M20 22 L80 34 M20 30 L80 42 M20 38 L80 50 M20 46 L80 58 M20 54 L80 66 M20 62 L80 74 M20 70 L80 82"/></g><g stroke="#F4D27A" stroke-width="1.2" opacity=".8"><path d="M20 26 L80 38 M20 42 L80 54 M20 58 L80 70"/></g><rect x="20" y="52" width="60" height="9" fill="#C8342B" transform="rotate(12 50 56)"/></g></svg>Yume</h1>
-        <button class="sync" id="syncBtn" type="button"><span class="dot off" id="dot"></span><span id="sync">Chargement…</span></button>
-      </div>
+      <h1 class="brand"><svg class="logo" viewBox="0 0 96 96" aria-hidden="true"><defs><clipPath id="lgp"><path d="M32 22 Q28 20 28 25 L28 71 Q28 76 32 74 L74 51 Q78 48 74 45 Z"/></clipPath></defs><rect width="96" height="96" rx="22" fill="#0F2747"/><g clip-path="url(#lgp)"><rect x="20" y="15" width="60" height="66" fill="#E8B84A"/><g stroke="#C7922C" stroke-width="2.2"><path d="M20 14 L80 26 M20 22 L80 34 M20 30 L80 42 M20 38 L80 50 M20 46 L80 58 M20 54 L80 66 M20 62 L80 74 M20 70 L80 82"/></g><g stroke="#F4D27A" stroke-width="1.2" opacity=".8"><path d="M20 26 L80 38 M20 42 L80 54 M20 58 L80 70"/></g><rect x="20" y="52" width="60" height="9" fill="#C8342B" transform="rotate(12 50 56)"/></g></svg>Yume</h1>
+      <nav class="pages" aria-label="Pages">
+        <button type="button" data-page data-f="list">Ma liste</button>
+        <button type="button" data-page data-f="cal">Calendrier</button>
+        <button type="button" data-page data-f="discover">Découvrir</button>
+        <button type="button" data-page data-f="me">Moi</button>
+      </nav>
       <div class="acts">
+        <button class="ib lst" id="qBtn" type="button" aria-label="Chercher dans ma liste" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
+        <button class="ib lst" id="fBtn" type="button" aria-label="Filtres et tri" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg><span class="nb" id="fN" hidden></span></button>
         <button class="btn main" id="addBtn" type="button">Ajouter un animé</button>
-        <button class="btn icon" id="themeBtn" type="button" aria-label="Thème et couleurs"></button>
+        <button class="ib" id="syncBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18.5a4 4 0 0 1-.6-7.95 5.8 5.8 0 0 1 11.2-.6A4.3 4.3 0 0 1 17 18.5Z"/></svg><span class="dot off" id="dot"></span><span class="vh" id="sync">Chargement…</span></button>
+        <button class="ib" id="themeBtn" type="button" aria-label="Thème et couleurs"></button>
       </div>
     </div>
-    <nav class="tabs" id="tabs" aria-label="Catégories"></nav>
+    <button class="sline" id="syncLine" type="button" hidden></button>
   </div>
 </header>
 
 <main class="wrap">
+  <nav class="tabs" id="tabs" aria-label="Catégories"></nav>
   <p class="totals" id="totals" aria-live="polite"></p>
   <div class="bar2">
     <input class="search" id="q" type="search" placeholder="Chercher dans ma liste" aria-label="Chercher dans ma liste" autocomplete="off">
@@ -52,6 +59,28 @@
     <div class="recf"><select id="recDub" aria-label="Doublage des propositions"><option value="">Doublage</option><option value="f">VF (français)</option><option value="e">VA (anglais)</option></select></div>
     <button class="btn main" id="recBtn" type="button">Me proposer des animés</button>
     <div id="recOut"></div>
+  </div>
+</section>
+
+<section class="pg" id="calPage">
+  <div class="wrap">
+    <h2 class="pt">Calendrier</h2>
+    <div id="calOut"></div>
+    <div id="notif"></div>
+    <p class="muted">Ce sont les heures de diffusion au Japon, à l'heure d'ici. Crunchyroll met souvent l'épisode en ligne un peu après.</p>
+  </div>
+</section>
+
+<section class="pg" id="mePage">
+  <div class="wrap">
+    <h2 class="pt">Moi</h2>
+    <div id="meOut"></div>
+    <h2 class="sub">Comparer avec un pote</h2>
+    <form id="frForm" class="row">
+      <input class="txt" id="frName" placeholder="Son pseudo AniList" aria-label="Son pseudo AniList" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button class="btn main" type="submit" id="frGo">Comparer</button>
+    </form>
+    <div id="frOut"></div>
   </div>
 </section>
 
@@ -107,6 +136,24 @@
   </div>
 </dialog>
 
+<dialog id="pick" aria-labelledby="pkTitle">
+  <div class="dh plain">
+    <h2 id="pkTitle">On regarde quoi ?</h2>
+    <p>Un tirage parmi tes animés « À regarder ».</p>
+    <button class="x" type="button" data-close aria-label="Fermer">×</button>
+  </div>
+  <div class="db" id="pickBody"></div>
+</dialog>
+
+<dialog id="trailer" aria-labelledby="trTitle">
+  <div class="dh plain">
+    <h2 id="trTitle"></h2>
+    <button class="x" type="button" data-close aria-label="Fermer">×</button>
+  </div>
+  <div id="trFrame"></div>
+  <div class="db"><a class="btn sm ghost" id="trLink" target="_blank" rel="noopener" href="https://www.youtube.com/">Ouvrir sur YouTube</a></div>
+</dialog>
+
 <dialog id="account" aria-labelledby="sTitle">
   <div class="dh plain">
     <h2 id="sTitle">Synchroniser mes appareils</h2>
@@ -117,10 +164,13 @@
 </dialog>
 
 <nav class="bottomnav" aria-label="Pages">
-  <button type="button" data-f="list" id="navList">Ma liste</button>
-  <button type="button" data-f="discover" id="navDisc">Découvrir</button>
+  <button type="button" data-page data-f="list"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="16" rx="1.5"/></svg>Ma liste</button>
+  <button type="button" data-page data-f="cal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="2.5"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4"/></svg>Calendrier</button>
+  <button type="button" class="plus" data-add="one" aria-label="Ajouter un animé"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
+  <button type="button" data-page data-f="discover"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M15.5 8.5l-2 5-5 2 2-5Z"/></svg>Découvrir</button>
+  <button type="button" data-page data-f="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Moi</button>
 </nav>
-<div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Annuler</button></div>
-<script src="app.js?v=20261220114244"></script>
+<div id="toast" role="status"></div>
+<script src="app.js?v=20261222144433"></script>
 </body>
 </html>
