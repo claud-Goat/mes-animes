@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222202847';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222203032';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -369,16 +369,25 @@ async function setProgress(root, mid, k) {
   const after = buildGroups().find(x => x.root === root)?.cat;
   if (after && after !== before) toast(`Rangé dans « ${CAT[after].l} »`);
 }
+// Season 4 seen means seasons 1 to 3 seen as well. A film is left alone: it can be skipped.
+const isFilmS = s => s.m.format === 'MOVIE';
+function seasonsUpTo(seasons, mid) {
+  const i = seasons.findIndex(s => s.m.id === mid); if (i < 0) return [];
+  return isFilmS(seasons[i]) ? [seasons[i]] : seasons.slice(0, i + 1).filter(s => s.st !== 'ann' && !isFilmS(s));
+}
+// Ticking a season ticks those before it; unticking one changes only that one.
 async function toggleSeason(root, mid, on) {
   const g = buildGroups().find(x => x.root === root), m = media[mid]; if (!g || !m) return;
-  const before = g.cat;
+  const before = g.cat, todo = on ? seasonsUpTo(g.seasons, mid).filter(s => !s.seen) : [];
+  for (const s of todo) { const b = $('detail').querySelector(`input[type=checkbox][data-mid="${s.m.id}"]`); if (b) b.checked = true; }   // shown at once, saved one by one
   try {
-    if (on) await saveEntry(mid, seenPatch(m));
+    if (on) for (const s of todo) await saveEntry(s.m.id, seenPatch(s.m));
     else await saveEntry(mid, { status: 'PLANNING', progress: 0 });
-  } catch { return; }
+  } catch { drawDetail(); return; }
   render(); drawDetail();
-  const after = buildGroups().find(x => x.root === root)?.cat;
-  if (after && after !== before) toast(`Rangé dans « ${CAT[after].l} »`);
+  const after = buildGroups().find(x => x.root === root)?.cat, moved = after && after !== before ? `rangé dans « ${CAT[after].l} »` : '';
+  if (todo.length > 1) toast(`${todo.length} saisons cochées${moved ? ', ' + moved : ''}`);
+  else if (moved) toast(moved[0].toUpperCase() + moved.slice(1));
 }
 // Add a franchise: the seasons ticked as seen, else the first one as « à regarder ».
 // Never adds an anime twice: if any of its seasons is already in the list, it changes nothing and says « dup ».
@@ -871,12 +880,16 @@ function drawPicked() {
       <div><h3 style="font-size:22px;margin:0">${esc(g.title)}</h3><span class="muted">${esc([g.romaji !== g.title ? g.romaji : '', g.years, g.genres.slice(0, 3).join(', ')].filter(Boolean).join('  /  '))}</span></div></div>
     ${dup ? `<p class="warn">Déjà dans ta liste, dans « ${esc(CAT[(buildGroups().find(x => x.seasons.some(q => picked.ids.includes(q.m.id))) || g).cat].l)} ». Ouvre sa fiche pour changer les saisons vues.</p>
     <div class="row"><button class="btn main" type="button" id="pOpen">Ouvrir sa fiche</button><button class="btn ghost" type="button" id="pBack">Retour aux résultats</button></div></div>` : ''}
-    ${dup ? '' : `<p class="muted" style="margin:0">Coche ce que tu as déjà vu :</p>
-    <div class="seasons">${g.seasons.map(s => `<label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-pick="${s.m.id}" ${picked.seen.has(s.m.id) ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''}>${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc([s.m.year, s.m.episodes ? s.m.episodes + ' épisodes' : ''].filter(Boolean).join(', '))}</span></span><span class="st">${s.st === 'ann' ? 'Annoncée' : s.st === 'air' ? 'En diffusion' : ''}</span></label>`).join('')}</div>
+    ${dup ? '' : `<p class="muted" style="margin:0">Coche la dernière saison que tu as vue : celles d'avant se cochent aussi.</p>
+    <div class="seasons">${g.seasons.map(s => `<label class="season ${s.st === 'ann' ? 'ann' : ''} ${s.st === 'air' ? 'air' : ''}"><input type="checkbox" data-pick="${s.m.id}" ${picked.seen.has(s.m.id) ? 'checked' : ''} ${s.st === 'ann' ? 'disabled' : ''}>${s.m.cover ? `<img src="${esc(s.m.cover)}" alt="">` : ''}<span><span class="sn">${esc(s.label)}</span><span class="sd">${esc([s.m.year, s.m.episodes ? s.m.episodes + (s.m.episodes > 1 ? ' épisodes' : ' épisode') : ''].filter(Boolean).join(', '))}</span></span><span class="st">${s.st === 'ann' ? 'Annoncée' : s.st === 'air' ? 'En diffusion' : ''}</span></label>`).join('')}</div>
     <div class="row"><button class="btn sm ghost" type="button" id="pAll">J'ai tout vu</button><button class="btn sm ghost" type="button" id="pNone">Rien vu</button></div>
     <div class="row"><button class="btn main" type="button" id="pAdd">Ajouter à ma liste</button><button class="btn ghost" type="button" id="pBack">Retour aux résultats</button></div></div>`}`;
 }
-$('oneOut').addEventListener('change', e => { const id = +e.target.dataset.pick; if (id && picked) e.target.checked ? picked.seen.add(id) : picked.seen.delete(id); });
+$('oneOut').addEventListener('change', e => {
+  const id = +e.target.dataset.pick; if (!id || !picked) return;
+  if (!e.target.checked) { picked.seen.delete(id); return; }
+  for (const s of seasonsUpTo(makeGroup(picked.ids.map(x => media[x])).seasons, id)) { picked.seen.add(s.m.id); const b = $('oneOut').querySelector(`input[data-pick="${s.m.id}"]`); if (b) b.checked = true; }
+});
 $('oneOut').addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.cand != null) pick(+t.dataset.cand);
