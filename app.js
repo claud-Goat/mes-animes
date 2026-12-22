@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222144433';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222145132';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -127,28 +127,12 @@ const stray = (a, b) => !!(a && b && Math.max(span(a), span(b)) >= 100
   && baseName(a.title) !== baseName(b.title) && baseName(a.romaji) !== baseName(b.romaji));
 const allLinks = m => (m?.rel || []).filter(r => MAIN.has(r.f) && !stray(m, media[r.id])).map(r => r.id);
 const links = m => (m?.rel || []).filter(r => MAIN.has(r.f) && !stray(m, media[r.id]) && !(r.t === 'SEQUEL' ? apart(m, media[r.id]) : apart(media[r.id], m))).map(r => r.id);
-// A list saved before such a cut (or before a sequel came out) has its entries on one part only: each other
-// part gets « À regarder » so that it stays in the list as its own card.
-async function keepParts() {
-  // Such a special that came along with its series when the series was added leaves the list.
+// Such a special that came along with its series when the series was added leaves the list. Nothing is ever
+// added here: what you remove (Bleach: Thousand-Year Blood War beside Bleach) must stay removed.
+async function dropSpecials() {
   for (const id of Object.keys(entries).map(Number)) {
     const m = media[id]; if (!m || m.format === 'TV' || span(m) > 3) continue;
     if ((m.rel || []).some(r => stray(m, media[r.id]) && (entries[r.id] || allLinks(media[r.id]).some(x => entries[x]))) && !allLinks(m).some(x => entries[x])) await removeEntry(id).catch(() => {});
-  }
-  const done = new Set();
-  for (const id of Object.keys(entries).map(Number)) {
-    if (done.has(id)) continue;
-    const comp = [], st = [id];
-    while (st.length) { const x = st.pop(); if (done.has(x) || !media[x]) continue; done.add(x); comp.push(x); st.push(...allLinks(media[x])); }
-    const seen = new Set();
-    for (const x of comp) {
-      if (seen.has(x)) continue;
-      const part = [], s2 = [x];
-      while (s2.length) { const y = s2.pop(); if (seen.has(y) || !media[y]) continue; seen.add(y); part.push(y); s2.push(...links(media[y])); }
-      if (part.some(p => entries[p])) continue;
-      const first = part.map(p => media[p]).filter(m => SERIES.has(m.format) && m.status !== 'NOT_YET_RELEASED').sort((a, b) => when(a.start) - when(b.start))[0];
-      if (first) await saveEntry(first.id, { status: 'PLANNING', progress: 0 });
-    }
   }
 }
 // Fetch the seasons around these ones that are not known yet, or are old, until the chain is whole.
@@ -208,7 +192,10 @@ function makeGroup(comp) {
   const cat = !started ? 'todo' : seenN < rel.length ? 'watching' : (ann || air || probable) ? 'waiting' : 'done';
   const updated = Math.max(0, ...seasons.map(s => s.e?.updatedAt || 0));
   const allGenres = [...new Set(comp.flatMap(m => m.genres))], genres = allGenres.slice(0, 5), tags = [...new Set(comp.flatMap(m => m.tags || []))];
-  return { root: first.id, title: first.title, romaji: first.romaji, cover: first.cover, color: first.color, banner: first.banner || '', seasons, rel, seenN, ann, air, probable, cat, updated, genres, allGenres, tags, years: yearsOf(comp) };
+  // The name on the cards drops a long subtitle, unless that leaves the name of the series it continues
+  // (« BLEACH: Thousand-Year Blood War » beside « Bleach »).
+  const twin = comp.some(m => (m.rel || []).some(r => r.t === 'PREQUEL' && media[r.id] && !comp.includes(media[r.id]) && norm(short(media[r.id].title)) === norm(short(first.title))));
+  return { root: first.id, title: first.title, name: twin ? first.title : short(first.title), romaji: first.romaji, cover: first.cover, color: first.color, banner: first.banner || '', seasons, rel, seenN, ann, air, probable, cat, updated, genres, allGenres, tags, years: yearsOf(comp) };
 }
 function yearsOf(comp) { const ys = comp.map(m => m.year).filter(Boolean); if (!ys.length) return ''; const a = Math.min(...ys), b = Math.max(...ys); return a === b ? String(a) : a + '–' + b; }
 const fmtDate = ts => new Date(ts * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
@@ -424,7 +411,7 @@ async function pull(quiet) {
       if (!favBusy) { favs = nf; saveFavs(); }
     }
     await expand(Object.keys(entries));
-    await keepParts();
+    await dropSpecials();
     lastPull = now(); syncErr = '';
   } catch (e) {
     syncErr = errText(e); if (e.code === 'auth') logout(true);
@@ -457,7 +444,7 @@ function visible() {
   return gs;
 }
 function poster(g, small, note, fav) {
-  return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span>${fav ? `<span class="hf" title="Favori">${HEART}<span class="vh">Favori</span></span>` : ''}${note ? `<span class="nt" aria-label="Ma note : ${note} sur 20">${note}<small>/20</small></span>` : ''}<span class="ttl">${esc(short(g.title))}</span>`}</div>`;
+  return `<div class="poster" style="--pc:${esc(g.color || '#2b3a5e')}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy" onerror="this.remove()">` : ''}${small ? '' : `<span class="yr">${esc(g.years)}</span>${fav ? `<span class="hf" title="Favori">${HEART}<span class="vh">Favori</span></span>` : ''}${note ? `<span class="nt" aria-label="Ma note : ${note} sur 20">${note}<small>/20</small></span>` : ''}<span class="ttl">${esc(g.name)}</span>`}</div>`;
 }
 /* ---------- languages: dubbing and subtitles ---------- */
 // AniList does not say which languages a platform offers, but it credits the voice actors of each dub.
@@ -1253,14 +1240,14 @@ function drawCal() {
   const range = (() => { const l = new Date(+to - DAY / 2), m = from.getMonth() === l.getMonth(); return `${from.getDate()}${m ? '' : ' ' + MONTHS[from.getMonth()]} au ${l.getDate()} ${MONTHS[l.getMonth()]}`; })();
   const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(from); d.setDate(d.getDate() + i); return { d, k: dayKey(d), xs: week.filter(x => dayKey(new Date(x.at * 1000)) === dayKey(d)) }; });
   const row = x => { const { g, s } = by.get(x.m), out = x.at <= t, seen = out && (s.seen || epsSeenOf(s) >= x.e);
-    return `<li><button class="cr-row" type="button" data-hero="${g.root}"><time>${hour(x.at)}</time><img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(short(g.title))}</b><span>${g.rel.length > 1 || g.seasons.length > 1 ? esc(s.label) + ', é' : 'É'}pisode ${x.e}</span></span>${seen ? '<span class="cr-s ok">Vu</span>' : out ? '<span class="cr-s">Sorti</span>' : ''}</button></li>`; };
+    return `<li><button class="cr-row" type="button" data-hero="${g.root}"><time>${hour(x.at)}</time><img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${g.rel.length > 1 || g.seasons.length > 1 ? esc(s.label) + ', é' : 'É'}pisode ${x.e}</span></span>${seen ? '<span class="cr-s ok">Vu</span>' : out ? '<span class="cr-s">Sorti</span>' : ''}</button></li>`; };
   const next = items.find(x => x.at > t && x.at * 1000 >= +to), nx = next && by.get(next.m);
   const list = days.filter(d => d.xs.length).map(d => `<section class="cr-day" id="cd-${d.k}"><h3>${d.k === today ? "Aujourd'hui" : cap(d.d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3><ul>${d.xs.map(row).join('')}</ul></section>`).join('');
   const anns = [...by.values()].filter(o => o.s.st === 'ann').sort((a, b) => dateKey(a.s.m) - dateKey(b.s.m));
   $('calOut').innerHTML = `<div class="cr-w"><button class="ib" type="button" data-w="-1" aria-label="Semaine précédente" ${calWeek ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><b>${calWeek ? `Du ${range}` : 'Cette semaine'}</b><button class="ib" type="button" data-w="1" aria-label="Semaine suivante" ${calWeek < CAL_WEEKS - 1 ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
     <div class="cr-days">${days.map(d => `<button type="button" data-day="${d.k}" class="${d.k === today ? 'now' : ''}" ${d.xs.length ? '' : 'disabled'} aria-label="${d.d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric' })}, ${d.xs.length} épisode${d.xs.length > 1 ? 's' : ''}"><small>${cap(d.d.toLocaleDateString('fr-BE', { weekday: 'short' }).replace('.', ''))}</small><b>${d.d.getDate()}</b><i class="${d.xs.length ? 'on' : ''}"></i></button>`).join('')}</div>
-    ${list || (calBusy && !cal.t ? wait('Je cherche les sorties…') : `<p class="cr-none">${calErr && !cal.t ? esc(calErr) : `Aucun épisode de tes animés ${calWeek ? 'cette semaine-là' : 'cette semaine'}.`}${next ? ` Prochaine sortie : <b>${esc(short(nx.g.title))}</b>, épisode ${next.e}, ${new Date(next.at * 1000).toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })}. <button class="more" type="button" data-goto="${Math.floor((next.at * 1000 - +monday(0)) / (7 * DAY))}">Voir cette semaine-là</button>` : ''}</p>`)}
-    ${anns.length ? `<h2 class="sub">Suites annoncées</h2><ul class="cr-ann">${anns.map(({ g, s }) => `<li><button class="cr-row" type="button" data-hero="${g.root}"><img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(short(g.title))}</b><span>${esc(s.label)}</span></span><span class="cr-s">${esc(fmtStart(s.m.start) ? cap(fmtStart(s.m.start)) : 'Pas de date')}</span></button></li>`).join('')}</ul>` : ''}`;
+    ${list || (calBusy && !cal.t ? wait('Je cherche les sorties…') : `<p class="cr-none">${calErr && !cal.t ? esc(calErr) : `Aucun épisode de tes animés ${calWeek ? 'cette semaine-là' : 'cette semaine'}.`}${next ? ` Prochaine sortie : <b>${esc(nx.g.name)}</b>, épisode ${next.e}, ${new Date(next.at * 1000).toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })}. <button class="more" type="button" data-goto="${Math.floor((next.at * 1000 - +monday(0)) / (7 * DAY))}">Voir cette semaine-là</button>` : ''}</p>`)}
+    ${anns.length ? `<h2 class="sub">Suites annoncées</h2><ul class="cr-ann">${anns.map(({ g, s }) => `<li><button class="cr-row" type="button" data-hero="${g.root}"><img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${esc(s.label)}</span></span><span class="cr-s">${esc(fmtStart(s.m.start) ? cap(fmtStart(s.m.start)) : 'Pas de date')}</span></button></li>`).join('')}</ul>` : ''}`;
   drawNotif();
 }
 $('calOut').addEventListener('click', e => {
@@ -1300,7 +1287,7 @@ async function scheduleNotifs() {
     if (old.length) await LN.cancel({ notifications: old.map(n => ({ id: n.id })) });
     if (xs.length) {
       await LN.createChannel({ id: 'episodes', name: 'Nouveaux épisodes', importance: 4 });
-      await LN.schedule({ notifications: xs.map(x => { const { g, s } = by.get(x.m); return { id: x.i, channelId: 'episodes', title: short(g.title), body: `${g.seasons.length > 1 ? s.label + ', é' : 'É'}pisode ${x.e} : il vient de sortir au Japon.`, schedule: { at: new Date(x.at * 1000).toISOString(), allowWhileIdle: true }, extra: { mid: x.m } }; }) });
+      await LN.schedule({ notifications: xs.map(x => { const { g, s } = by.get(x.m); return { id: x.i, channelId: 'episodes', title: g.name, body: `${g.seasons.length > 1 ? s.label + ', é' : 'É'}pisode ${x.e} : il vient de sortir au Japon.`, schedule: { at: new Date(x.at * 1000).toISOString(), allowWhileIdle: true }, extra: { mid: x.m } }; }) });
     }
     notifSig = sig;
   } catch { /* given again next time */ }
@@ -1326,7 +1313,7 @@ function drawPick() {
 }
 function showPick(g, done) {
   const n = epsAll(g), min = g.rel.reduce((t, s) => t + minsOf(s.m, epsOut(s.m)), 0), t = g.seasons.map(s => s.m.trailer).find(okTrailer);
-  $('pickOut').innerHTML = `<div class="pk ${done ? 'done' : ''}">${poster(g, true)}<div><b>${esc(short(g.title))}</b>${done ? `<p>${isFilm(g) ? 'Film' : `${n} épisode${n > 1 ? 's' : ''}`}, environ ${span2(min)}</p><p>${esc(g.genres.slice(0, 3).join(', '))}</p><div class="tags">${platTags(g)}</div><div class="row"><button class="btn sm ghost" type="button" data-pickopen="${g.root}">Voir la fiche</button>${trailerBtn(t, g.title, true)}</div>` : ''}</div></div>`;
+  $('pickOut').innerHTML = `<div class="pk ${done ? 'done' : ''}">${poster(g, true)}<div><b>${esc(g.name)}</b>${done ? `<p>${isFilm(g) ? 'Film' : `${n} épisode${n > 1 ? 's' : ''}`}, environ ${span2(min)}</p><p>${esc(g.genres.slice(0, 3).join(', '))}</p><div class="tags">${platTags(g)}</div><div class="row"><button class="btn sm ghost" type="button" data-pickopen="${g.root}">Voir la fiche</button>${trailerBtn(t, g.title, true)}</div>` : ''}</div></div>`;
 }
 async function drawLot() {
   const all = pickPool(), xs = all.length > 1 ? all.filter(g => g.root !== pickLast) : all; if (!xs.length) return;
@@ -1347,7 +1334,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-pick]')) {
 
 /* ---------- « Moi »: what you have watched ---------- */
 const nf = n => n.toLocaleString('fr-BE');
-const mini = (g, sub) => `<button class="mini" type="button" data-hero="${g.root}">${poster(g, true)}<b>${esc(short(g.title))}</b><span>${esc(sub)}</span></button>`;
+const mini = (g, sub) => `<button class="mini" type="button" data-hero="${g.root}">${poster(g, true)}<b>${esc(g.name)}</b><span>${esc(sub)}</span></button>`;
 const miniShelf = (t, sub, xs) => xs.length ? `<section class="shelf"><div class="sh"><h3>${esc(t)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}</div><div class="row minis">${xs.join('')}</div></section>` : '';
 function drawMe() {
   if (filter !== 'me') return;
@@ -1362,7 +1349,7 @@ function drawMe() {
   const noted = started.map(g => ({ g, n: noteOf(g) })).filter(o => o.n).sort((a, b) => b.n - a.n || b.g.updated - a.g.updated), avg = noted.reduce((t, o) => t + o.n, 0) / (noted.length || 1);
   const all = started.filter(g => g.cat === 'done' || g.cat === 'waiting').length;
   $('meOut').innerHTML = `<p class="me-h">Tu as vu <b>${nf(eps)} épisode${eps > 1 ? 's' : ''}</b>, soit environ <b>${span2(min)}</b> devant tes animés.</p>
-    <dl class="me-f"><div><dt>Vus en entier</dt><dd>${all}</dd></div><div><dt>En cours</dt><dd>${started.length - all}</dd></div><div><dt>Note moyenne</dt><dd>${noted.length ? avg.toLocaleString('fr-BE', { maximumFractionDigits: 1 }) + '<small>/20</small>' : 'Aucune'}</dd></div><div><dt>Le plus long</dt><dd class="tx">${esc(short(long.g.title))}<small>${nf(long.n)} épisodes vus</small></dd></div></dl>
+    <dl class="me-f"><div><dt>Vus en entier</dt><dd>${all}</dd></div><div><dt>En cours</dt><dd>${started.length - all}</dd></div><div><dt>Note moyenne</dt><dd>${noted.length ? avg.toLocaleString('fr-BE', { maximumFractionDigits: 1 }) + '<small>/20</small>' : 'Aucune'}</dd></div><div><dt>Le plus long</dt><dd class="tx">${esc(long.g.name)}<small>${nf(long.n)} épisodes vus</small></dd></div></dl>
     <h3 class="me-t">Tes genres</h3><ul class="me-g">${top.map(([k, n]) => `<li><span>${esc(k)}</span><i aria-hidden="true"><u style="width:${100 * n / top[0][1]}%"></u></i><b>${n}</b></li>`).join('')}</ul>
     ${miniShelf('Tes mieux notés', '', noted.slice(0, 12).map(o => mini(o.g, o.n + '/20')))}
     ${miniShelf('Tes favoris', '', gs.filter(isFav).map(g => mini(g, CAT[g.cat].l)))}`;
