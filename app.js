@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222203914';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222204211';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -533,6 +533,13 @@ document.addEventListener('toggle', e => {
   LS.set('ma.catShut', [...catShut]);
 }, true);
 let genreHtml = '';
+// A menu of boxes says on its button what is ticked in it: « VF, VA », else its own name.
+function menuLabels() {
+  for (const d of document.querySelectorAll('.ms')) {
+    const l = d.querySelector('[data-l]'), on = [...d.querySelectorAll('input:checked')].map(b => b.dataset.flt === 'genre' ? b.value : b.nextElementSibling.textContent.split(' (')[0]);
+    l.textContent = on.join(', ') || l.dataset.l; d.classList.toggle('on', on.length > 0);
+  }
+}
 function render() {
   const all = buildGroups(), cnt = Object.fromEntries(CATS.map(c => [c.k, 0]));
   for (const g of all) cnt[g.cat]++;
@@ -542,8 +549,9 @@ function render() {
     for (const x of F.genre) if (!n[x]) F.genre.delete(x);
     const html = Object.entries(n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr')).map(([x, k]) => `<label class="ck"><input type="checkbox" data-flt="genre" value="${esc(x)}"><span>${esc(x)} <small>${k}</small></span></label>`).join('');
     if (html !== genreHtml) $('genreP').innerHTML = genreHtml = html;   // drawn again only when it changes: the box just ticked keeps the focus
-    $('genre').hidden = !html; $('genreL').textContent = F.genre.size ? [...F.genre].join(', ') : 'Genres'; $('genre').classList.toggle('on', F.genre.size > 0);
+    $('genre').hidden = !html;
     for (const b of document.querySelectorAll('[data-flt]')) b.checked = F[b.dataset.flt].has(b.value);
+    menuLabels();
     $('fClear').hidden = !nF(); }
   // Totals over the whole list: seen = everything out is seen (Fini and À suivre), not seen = À regarder.
   const seenN = cnt.done + cnt.waiting, pl = (n, one, many) => `${n} ${n > 1 ? many : one}`;
@@ -1075,7 +1083,7 @@ const keepRec = (r, mine) => baseRec(r, mine) && (!beOf(r.id) || beOf(r.id).o.le
 const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => baseRec(r, mine)); if (xs.some(r => !be[r.id])) $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie ce qui est dispo en Belgique…')}</div>`; await beLook(xs.map(recItem)); };
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
 const dubFirst = async (lists, mine) => { if (!recDub.size) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
-$('recDub').addEventListener('change', e => { e.target.checked ? recDub.add(e.target.value) : recDub.delete(e.target.value); recAgain(); });
+$('recDub').addEventListener('change', e => { e.target.checked ? recDub.add(e.target.value) : recDub.delete(e.target.value); menuLabels(); recAgain(); });
 const REC_D = REC + ' description(asHtml:false)';
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 // AniList's seasons: winter is January to March, spring April to June, summer July to September, fall October to December.
@@ -1708,9 +1716,10 @@ for (const b of [$('syncBtn'), $('syncLine')]) b.addEventListener('click', () =>
 $('q').addEventListener('input', render); $('sort').addEventListener('change', render); 
 document.querySelector('.bar2').addEventListener('change', e => { const k = e.target.dataset.flt; if (!k) return; e.target.checked ? F[k].add(e.target.value) : F[k].delete(e.target.value); render(); });
 $('fClear').addEventListener('click', () => { for (const k in F) F[k].clear(); render(); $('genre').querySelector('summary').focus(); });
-// The list of genres closes with a touch elsewhere, or Escape.
-document.addEventListener('click', e => { if ($('genre').open && !e.target.closest('#genre') && matchMedia('(min-width:601px)').matches) $('genre').open = false; });
-$('genre').addEventListener('keydown', e => { if (e.key === 'Escape' && $('genre').open) { $('genre').open = false; $('genre').querySelector('summary').focus(); } });
+// A menu of boxes closes with a touch elsewhere, with Escape, or when another one opens.
+document.addEventListener('click', e => { if (e.target === $('recBtn')) return;   // the app's own new search, not a touch
+  for (const d of document.querySelectorAll('.ms[open]')) if (!d.contains(e.target)) d.open = false; });
+document.addEventListener('keydown', e => { const d = e.key === 'Escape' && document.querySelector('.ms[open]'); if (d) { d.open = false; d.querySelector('summary').focus(); } });
 // Stay in step with the other devices: on return to the app, and every 90 s while it is open.
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && now() - lastPull > 20e3) pull(true); });
 setInterval(() => { if (document.visibilityState === 'visible' && token && !$('detail').open) pull(true); }, 90e3);

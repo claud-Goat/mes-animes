@@ -9,7 +9,7 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261222203914">
+<link rel="stylesheet" href="style.css?v=20261222204211">
 </head>
 <body>
 <header>
@@ -39,9 +39,9 @@
   <p class="totals" id="totals" aria-live="polite"></p>
   <div class="bar2">
     <input class="search" id="q" type="search" placeholder="Chercher dans ma liste" aria-label="Chercher dans ma liste" autocomplete="off">
-    <details class="ms" id="genre" hidden><summary><span id="genreL">Genres</span><span class="chev" aria-hidden="true"></span></summary><div class="ms-p" id="genreP" role="group" aria-label="Genres"></div></details>
-    <div class="cks" role="group" aria-label="Doublage"><b>Doublage</b><label class="ck"><input type="checkbox" data-flt="dub" value="f"><span>VF<span class="vh"> (français)</span></span></label><label class="ck"><input type="checkbox" data-flt="dub" value="e"><span>VA<span class="vh"> (anglais)</span></span></label></div>
-    <div class="cks" role="group" aria-label="Sous-titres"><b>Sous-titres</b><label class="ck"><input type="checkbox" data-flt="sub" value="français"><span>VOSTFR<span class="vh"> (français)</span></span></label><label class="ck"><input type="checkbox" data-flt="sub" value="anglais"><span>VOSTEN<span class="vh"> (anglais)</span></span></label></div>
+    <details class="ms" id="genre" hidden><summary><span data-l="Genres">Genres</span><span class="chev" aria-hidden="true"></span></summary><div class="ms-p" id="genreP" role="group" aria-label="Genres"></div></details>
+    <details class="ms" id="dubM"><summary><span data-l="Doublage">Doublage</span><span class="chev" aria-hidden="true"></span></summary><div class="ms-p one" role="group" aria-label="Doublage"><label class="ck"><input type="checkbox" data-flt="dub" value="f"><span>VF (français)</span></label><label class="ck"><input type="checkbox" data-flt="dub" value="e"><span>VA (anglais)</span></label></div></details>
+    <details class="ms" id="subM"><summary><span data-l="Sous-titres">Sous-titres</span><span class="chev" aria-hidden="true"></span></summary><div class="ms-p one" role="group" aria-label="Sous-titres"><label class="ck"><input type="checkbox" data-flt="sub" value="français"><span>VOSTFR</span></label><label class="ck"><input type="checkbox" data-flt="sub" value="anglais"><span>VOSTEN (anglais)</span></label></div></details>
     <select id="sort" aria-label="Trier">
       <option value="recent">Récents</option>
       <option value="az">A à Z</option>
@@ -57,7 +57,7 @@
     <h2>À découvrir</h2>
     <p class="lead">Des idées dispo en Belgique (Crunchyroll, Netflix, ADN…), rangées par thème d'après ce que tu regardes. Touche un résumé pour le lire en entier, ou choisis un ou plusieurs genres.</p>
     <div class="chips" id="recGenres" role="group" aria-label="Genre des propositions"></div>
-    <div class="recf cks" id="recDub" role="group" aria-label="Doublage des propositions"><b>Doublage</b><label class="ck"><input type="checkbox" value="f"><span>VF (français)</span></label><label class="ck"><input type="checkbox" value="e"><span>VA (anglais)</span></label></div>
+    <div class="recf"><details class="ms" id="recDub"><summary><span data-l="Doublage">Doublage</span><span class="chev" aria-hidden="true"></span></summary><div class="ms-p one" role="group" aria-label="Doublage"><label class="ck"><input type="checkbox" data-rd value="f"><span>VF (français)</span></label><label class="ck"><input type="checkbox" data-rd value="e"><span>VA (anglais)</span></label></div></details></div>
     <button class="btn main" id="recBtn" type="button">Me proposer des animés</button>
     <div id="recOut"></div>
   </div>
@@ -172,6 +172,6 @@
   <button type="button" data-page data-f="me"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg>Moi</button>
 </nav>
 <div id="toast" role="status"></div>
-<script src="app.js?v=20261222203914"></script>
+<script src="app.js?v=20261222204211"></script>
 </body>
 </html>
