@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222203452';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261222203709';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1458,27 +1458,34 @@ $('frForm').addEventListener('submit', async e => {
     const d = await gql('query($n:String){MediaListCollection(userName:$n,type:ANIME){user{name} lists{isCustomList entries{mediaId status score(format:POINT_100)}}}}', { n: name });
     LS.set('ma.friend', name);
     const who = d.MediaListCollection.user?.name || name, his = new Map();
-    for (const l of d.MediaListCollection.lists || []) if (!l.isCustomList) for (const x of l.entries) if (x.status !== 'PLANNING') his.set(x.mediaId, { n: Math.round((x.score || 0) / 5), st: x.status });
+    for (const l of d.MediaListCollection.lists || []) if (!l.isCustomList) for (const x of l.entries) his.set(x.mediaId, { n: Math.round((x.score || 0) / 5), st: x.status });
     if (!his.size) { out.innerHTML = `<p class="muted">La liste de ${esc(who)} est vide pour l'instant.</p>`; return; }
     const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id)));
-    const both = gs.filter(g => g.cat !== 'todo').map(g => { const h = g.seasons.map(s => his.get(s.m.id)).filter(Boolean), ns = h.map(x => x.n).filter(Boolean); return h.length ? { g, a: noteOf(g), b: ns.length ? Math.round(ns.reduce((x, y) => x + y, 0) / ns.length) : 0 } : null; }).filter(Boolean);
+    const both = gs.map(g => { const h = g.seasons.map(s => his.get(s.m.id)).filter(Boolean), ns = h.map(x => x.n).filter(Boolean); return h.length ? { g, me: g.cat !== 'todo', him: h.some(x => x.st !== 'PLANNING'), a: noteOf(g), b: ns.length ? Math.round(ns.reduce((x, y) => x + y, 0) / ns.length) : 0 } : null; }).filter(Boolean);
     const say = o => o.a || o.b ? `Toi ${o.a || '–'}, ${who} ${o.b || '–'}` : 'Vu tous les deux';
     const love = both.filter(o => o.a >= 15 && o.b >= 15).sort((x, y) => y.a + y.b - x.a - x.b), clash = both.filter(o => o.a && o.b && Math.abs(o.a - o.b) >= 4).sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b));
-    const rest = both.filter(o => !love.includes(o) && !clash.includes(o));
-    // What your friend saw and you do not have: the best noted first, then the most popular.
-    const ids = [...his].filter(([id, x]) => !mine.has(id) && x.st !== 'DROPPED').sort((a, b) => b[1].n - a[1].n).slice(0, 100).map(x => x[0]);
-    let recs = [];
-    if (ids.length) {
+    const rest = both.filter(o => o.me && o.him && !love.includes(o) && !clash.includes(o));
+    // The watchlists: what neither of you has begun, and what only one of you has seen.
+    const wish = both.filter(o => !o.me && !o.him), heSaw = both.filter(o => !o.me && o.him).sort((x, y) => y.b - x.b), iSaw = both.filter(o => o.me && !o.him).sort((x, y) => y.a - x.a);
+    // What your friend has and you do not: what they saw (the best noted first), then what they plan to watch, the most popular first.
+    const fresh = async (keep, order) => {
+      const ids = [...his].filter(([id, x]) => !mine.has(id) && keep(x)).sort((a, b) => b[1].n - a[1].n).slice(0, 100).map(x => x[0]); if (!ids.length) return [];
       const r = await gql(`query($ids:[Int]){a:Page(perPage:50){media(id_in:$ids,type:ANIME,isAdult:false,sort:POPULARITY_DESC){${REC_D}}} b:Page(page:2,perPage:50){media(id_in:$ids,type:ANIME,isAdult:false,sort:POPULARITY_DESC){${REC_D}}}}`, { ids });
-      recs = [...r.a.media, ...r.b.media].filter(x => !isSequel(x)).sort((x, y) => his.get(y.id).n - his.get(x.id).n || y.popularity - x.popularity).slice(0, 15);
-      await beLook(recs.map(recItem));
-    }
+      return [...r.a.media, ...r.b.media].filter(x => !isSequel(x)).sort(order).slice(0, 15);
+    };
+    const pop = (x, y) => y.popularity - x.popularity;
+    const recs = await fresh(x => x.st !== 'DROPPED' && x.st !== 'PLANNING', (x, y) => his.get(y.id).n - his.get(x.id).n || pop(x, y)), plans = await fresh(x => x.st === 'PLANNING', pop);
+    await beLook([...recs, ...plans].map(recItem));
     const mineBest = gs.filter(g => noteOf(g) >= 15 && !both.some(o => o.g.root === g.root)).sort((a, b) => noteOf(b) - noteOf(a)).slice(0, 12);
-    out.innerHTML = `<p class="me-h">${both.length ? `<b>${both.length} animé${both.length > 1 ? 's' : ''} en commun</b> avec ${esc(who)}, sur ${his.size} dans sa liste.` : `Aucun animé en commun avec ${esc(who)} pour l'instant.`}</p>
+    out.innerHTML = `<p class="me-h">${both.length ? `<b>${both.length} animé${both.length > 1 ? 's' : ''} en commun</b> avec ${esc(who)}, dont ${wish.length ? `<b>${wish.length} à regarder</b>` : 'aucun à regarder'} tous les deux.` : `Aucun animé en commun avec ${esc(who)} pour l'instant.`}</p>
+      ${miniShelf('À regarder tous les deux', 'Dans vos deux listes, pas encore commencés : à voir ensemble ?', wish.map(o => mini(o.g, o.g.rel.length ? `${o.g.rel.length} ${o.g.rel.every(isFilmS) ? 'film' : 'saison'}${o.g.rel.length > 1 ? 's' : ''}` : 'Pas encore sorti')))}
       ${recs.length ? shelfHtml({ t: `À découvrir chez ${who}`, sub: 'Dans sa liste, pas encore dans la tienne', items: recs }) : ''}
       ${miniShelf('Adorés tous les deux', '15/20 ou plus des deux côtés', love.map(o => mini(o.g, say(o))))}
       ${miniShelf('Pas d\'accord', 'Au moins 4 points d\'écart', clash.map(o => mini(o.g, say(o))))}
       ${miniShelf(love.length || clash.length ? 'Aussi en commun' : 'En commun', '', rest.map(o => mini(o.g, say(o))))}
+      ${miniShelf(`${who} l'a vu, toi pas encore`, 'Dans ta liste « À regarder »', heSaw.map(o => mini(o.g, o.b ? `${who} : ${o.b}/20` : 'Pas noté')))}
+      ${miniShelf(`Tu l'as vu, ${who} pas encore`, 'Dans sa liste « À regarder »', iSaw.map(o => mini(o.g, o.a ? `Toi : ${o.a}/20` : CAT[o.g.cat].l)))}
+      ${plans.length ? shelfHtml({ t: `Ce que ${who} veut regarder`, sub: 'Dans sa liste « À regarder », pas encore dans la tienne', items: plans }) : ''}
       ${miniShelf(`À conseiller à ${who}`, 'Tes mieux notés, absents de sa liste', mineBest.map(g => mini(g, noteOf(g) + '/20')))}`;
     fillLangs();
   } catch (err) {
