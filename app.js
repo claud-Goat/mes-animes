@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261227122052';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261227124443';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1361,7 +1361,7 @@ function calRow({ g, s }, x) {
   const out = x.at && x.at <= now() / 1000, seen = out && (s.seen || epsSeenOf(s) >= x.e);
   return `<li><button class="cr-row" type="button" data-hero="${g.root}">${x.at ? `<time>${hour(x.at)}</time>` : ''}<img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${x.e ? `${g.seasons.length > 1 ? esc(s.label) + ', é' : 'É'}pisode ${x.e}` : esc(s.label)}</span></span>${seen ? '<span class="cr-s ok">Vu</span>' : out ? '<span class="cr-s">Sorti</span>' : x.w ? `<span class="cr-s">${esc(x.w)}</span>` : ''}</button></li>`;
 }
-// The menu of the calendar: tick some anime to see only those; nothing ticked shows them all. Kept on this device.
+// The menu of the calendar lists the anime « En cours »: tick some to see only those; nothing ticked shows them all. Kept on this device.
 const calSel = new Set(LS.get('ma.calf', []));
 let calFHtml = '';
 function drawCalF(gs) {
@@ -1370,14 +1370,14 @@ function drawCalF(gs) {
   const html = xs.map(g => `<label class="ck"><input type="checkbox" value="${g.root}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : ''}<span>${esc(g.name)}</span></label>`).join('');
   if (html !== calFHtml) $('calFP').innerHTML = calFHtml = html;   // drawn again only when it changes, so the menu stays where it is
   for (const b of $('calFP').querySelectorAll('input')) b.checked = calSel.has(+b.value);
-  $('calFBox').hidden = xs.length < 2 && !calSel.size; $('calFX').hidden = !gs.some(g => calSel.has(g.root)); menuLabels();
+  $('calFBox').hidden = !xs.length; $('calFX').hidden = !gs.some(g => calSel.has(g.root)); menuLabels();
 }
 $('calFP').addEventListener('change', e => { const r = +e.target.value; e.target.checked ? calSel.add(r) : calSel.delete(r); LS.set('ma.calf', [...calSel]); calDay = ''; drawCal(); });
 $('calFX').addEventListener('click', () => { calSel.clear(); LS.set('ma.calf', []); calDay = ''; drawCal(); $('calF').querySelector('summary').focus(); });
 function drawCal() {
   if (filter !== 'cal') return;
-  const all = calGroups(), some = all.filter(g => calSel.has(g.root)), by = new Map(); for (const g of some.length ? some : all) for (const s of g.seasons) by.set(s.m.id, { g, s });
-  drawCalF(all);
+  const all = calGroups(), cur = all.filter(g => g.cat === 'watching'), some = cur.filter(g => calSel.has(g.root)), by = new Map(); for (const g of some.length ? some : all) for (const s of g.seasons) by.set(s.m.id, { g, s });
+  drawCalF(cur);
   // Drawing again keeps the keyboard on the same button.
   const f = $('calOut').contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0];
   $('calOut').innerHTML = `<div class="cr-v" role="group" aria-label="Affichage du calendrier">${[['w', 'Semaine'], ['m', 'Mois']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${calView === k}">${l}</button>`).join('')}</div>` + (calView === 'm' ? monthHtml(by) : weekHtml(by));
