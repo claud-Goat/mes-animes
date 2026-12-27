@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261227121610';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261227122052';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -569,8 +569,8 @@ let genreHtml = '';
 // A menu of boxes says on its button what is ticked in it: « VF, VA », else its own name.
 function menuLabels() {
   for (const d of document.querySelectorAll('.ms')) {
-    const l = d.querySelector('[data-l]'), on = [...d.querySelectorAll('input:checked')].map(b => b.dataset.flt === 'genre' ? b.value : b.nextElementSibling.textContent.split(' (')[0]);
-    l.textContent = on.join(', ') || l.dataset.l; d.classList.toggle('on', on.length > 0);
+    const l = d.querySelector('[data-l]'), on = [...d.querySelectorAll('input:checked')].map(b => b.dataset.flt === 'genre' ? b.value : b.parentElement.querySelector('span').textContent.split(' (')[0]);
+    l.textContent = d.id === 'calF' && on.length > 2 ? `${on.length} animés` : on.join(', ') || l.dataset.l; d.classList.toggle('on', on.length > 0);
   }
 }
 function render() {
@@ -1314,8 +1314,9 @@ const monday = off => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(
 const dayKey = d => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 const hour = ts => new Date(ts * 1000).toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
-// Finished seasons too: the last episode of a season stays in the week it came out.
-const calIds = () => buildGroups().flatMap(g => g.seasons.map(s => s.m.id)).sort((a, b) => a - b);
+// Only the anime « En cours » and « À suivre », with all their seasons: the last episode of a season stays in the week it came out.
+const calGroups = () => buildGroups().filter(g => g.cat === 'watching' || g.cat === 'waiting');
+const calIds = () => calGroups().flatMap(g => g.seasons.map(s => s.m.id)).sort((a, b) => a - b);
 async function calItems(ids, from, to) {
   const items = [], a = Math.floor(from / 1000) - 1, b = Math.floor(to / 1000);
   for (let p = 1; ids.length && p <= 8; p++) {
@@ -1360,9 +1361,23 @@ function calRow({ g, s }, x) {
   const out = x.at && x.at <= now() / 1000, seen = out && (s.seen || epsSeenOf(s) >= x.e);
   return `<li><button class="cr-row" type="button" data-hero="${g.root}">${x.at ? `<time>${hour(x.at)}</time>` : ''}<img src="${esc(s.m.cover || g.cover)}" alt="" loading="lazy"><span class="cr-t"><b>${esc(g.name)}</b><span>${x.e ? `${g.seasons.length > 1 ? esc(s.label) + ', é' : 'É'}pisode ${x.e}` : esc(s.label)}</span></span>${seen ? '<span class="cr-s ok">Vu</span>' : out ? '<span class="cr-s">Sorti</span>' : x.w ? `<span class="cr-s">${esc(x.w)}</span>` : ''}</button></li>`;
 }
+// The menu of the calendar: tick some anime to see only those; nothing ticked shows them all. Kept on this device.
+const calSel = new Set(LS.get('ma.calf', []));
+let calFHtml = '';
+function drawCalF(gs) {
+  const dated = new Set([...cal.items, ...[...months.values()].flatMap(c => c.items)].map(x => x.m));
+  const xs = gs.filter(g => calSel.has(g.root) || g.seasons.some(s => s.st === 'ann' || dated.has(s.m.id))).sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const html = xs.map(g => `<label class="ck"><input type="checkbox" value="${g.root}">${g.cover ? `<img src="${esc(g.cover)}" alt="" loading="lazy">` : ''}<span>${esc(g.name)}</span></label>`).join('');
+  if (html !== calFHtml) $('calFP').innerHTML = calFHtml = html;   // drawn again only when it changes, so the menu stays where it is
+  for (const b of $('calFP').querySelectorAll('input')) b.checked = calSel.has(+b.value);
+  $('calFBox').hidden = xs.length < 2 && !calSel.size; $('calFX').hidden = !gs.some(g => calSel.has(g.root)); menuLabels();
+}
+$('calFP').addEventListener('change', e => { const r = +e.target.value; e.target.checked ? calSel.add(r) : calSel.delete(r); LS.set('ma.calf', [...calSel]); calDay = ''; drawCal(); });
+$('calFX').addEventListener('click', () => { calSel.clear(); LS.set('ma.calf', []); calDay = ''; drawCal(); $('calF').querySelector('summary').focus(); });
 function drawCal() {
   if (filter !== 'cal') return;
-  const by = new Map(); for (const g of buildGroups()) for (const s of g.seasons) by.set(s.m.id, { g, s });
+  const all = calGroups(), some = all.filter(g => calSel.has(g.root)), by = new Map(); for (const g of some.length ? some : all) for (const s of g.seasons) by.set(s.m.id, { g, s });
+  drawCalF(all);
   // Drawing again keeps the keyboard on the same button.
   const f = $('calOut').contains(document.activeElement) && Object.entries(document.activeElement.dataset)[0];
   $('calOut').innerHTML = `<div class="cr-v" role="group" aria-label="Affichage du calendrier">${[['w', 'Semaine'], ['m', 'Mois']].map(([k, l]) => `<button type="button" data-v="${k}" aria-pressed="${calView === k}">${l}</button>`).join('')}</div>` + (calView === 'm' ? monthHtml(by) : weekHtml(by));
@@ -1380,7 +1395,7 @@ function weekHtml(by) {
   return `${calNav(calWeek ? `Du ${range}` : 'Cette semaine', 'Semaine', calWeek > 0, calWeek < CAL_WEEKS - 1)}
     <div class="cr-days">${days.map(d => `<button type="button" data-day="${d.k}" class="${d.k === today ? 'now' : ''}" ${d.xs.length ? '' : 'disabled'} aria-label="${d.d.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric' })}, ${nEps(d.xs.length)}"><small>${cap(d.d.toLocaleDateString('fr-BE', { weekday: 'short' }).replace('.', ''))}</small><b>${d.d.getDate()}</b><i class="${d.xs.length ? 'on' : ''}"></i></button>`).join('')}</div>
     ${list ? '<p class="cr-k"><i aria-hidden="true"></i>Un épisode de tes animés sort ce jour-là</p>' : ''}
-    ${list || (calBusy && !cal.t ? wait('Je cherche les sorties…') : `<p class="cr-none">${calErr && !cal.t ? esc(calErr) : `Aucun épisode de tes animés ${calWeek ? 'cette semaine-là' : 'cette semaine'}.`}${next ? ` Prochaine sortie : <b>${esc(nx.g.name)}</b>, épisode ${next.e}, ${new Date(next.at * 1000).toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })}. <button class="more" type="button" data-goto="${Math.floor((next.at * 1000 - +monday(0)) / (7 * DAY))}">Voir cette semaine-là</button>` : ''}</p>`)}
+    ${list || (calBusy && !cal.t ? wait('Je cherche les sorties…') : `<p class="cr-none">${calErr && !cal.t ? esc(calErr) : `Aucun épisode ${$('calFX').hidden ? 'de tes animés' : 'des animés choisis'} ${calWeek ? 'cette semaine-là' : 'cette semaine'}.`}${next ? ` Prochaine sortie : <b>${esc(nx.g.name)}</b>, épisode ${next.e}, ${new Date(next.at * 1000).toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' })}. <button class="more" type="button" data-goto="${Math.floor((next.at * 1000 - +monday(0)) / (7 * DAY))}">Voir cette semaine-là</button>` : ''}</p>`)}
     ${anns.length ? `<h2 class="sub">Suites annoncées</h2><ul class="cr-ann">${anns.map(o => calRow(o, { w: fmtStart(o.s.m.start) ? cap(fmtStart(o.s.m.start)) : 'Pas de date' })).join('')}</ul>` : ''}`;
 }
 // A month: the poster of what comes out in each day's square; a touch shows that day below.
@@ -1400,7 +1415,7 @@ function monthHtml(by) {
     <div class="cr-h" aria-hidden="true">${['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'].map(x => `<span>${x}</span>`).join('')}</div>
     <div class="cr-m" style="--o:${(from.getDay() + 6) % 7 + 1}">${days.map(cell).join('')}</div>
     ${sel ? `<section class="cr-day"><h3>${dayTitle(sel.d)}</h3><ul>${sel.xs.map(x => calRow(by.get(x.m), x)).join('')}</ul></section>`
-      : c?.busy ? wait('Je cherche les sorties…') : `<p class="cr-none">${c?.err ? esc(c.err) : calMonth < 0 ? 'Aucun épisode de tes animés ce mois-là.' : vague.length ? 'Aucun jour précis annoncé pour ce mois.' : "Rien d'annoncé pour tes animés ce mois-là. Les dates des épisodes arrivent en général quelques semaines avant."}</p>`}
+      : c?.busy ? wait('Je cherche les sorties…') : `<p class="cr-none">${c?.err ? esc(c.err) : calMonth < 0 ? `Aucun épisode ${$('calFX').hidden ? 'de tes animés' : 'des animés choisis'} ce mois-là.` : vague.length ? 'Aucun jour précis annoncé pour ce mois.' : `Rien d'annoncé pour ${$('calFX').hidden ? 'tes animés' : 'les animés choisis'} ce mois-là. Les dates des épisodes arrivent en général quelques semaines avant.`}</p>`}
     ${vague.length ? `<h2 class="sub">Prévu en ${MONTHS[m]}, jour à confirmer</h2><ul class="cr-ann">${vague.map(o => calRow(o, {})).join('')}</ul>` : ''}`;
 }
 $('calOut').addEventListener('click', e => {

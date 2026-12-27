@@ -665,3 +665,8 @@ footer .more{padding:0;min-height:0;font-size:inherit}
   .une-i img{animation:une-drift linear both;animation-timeline:scroll(root);animation-range:0 640px}
   @keyframes une-drift{to{transform:translateY(13.7%)}}
 }}
+
+/* The menu of the calendar: which anime it shows */
+.calf{flex-wrap:wrap;align-items:center;margin:0 0 14px}.calf .ms summary{min-width:240px}
+.calf .ms-p.one{max-height:min(420px,55vh)}
+.calf .ck{min-height:56px}.calf .ck img{width:32px;height:45px;flex:none;object-fit:cover;border-radius:4px;background:var(--line)}
