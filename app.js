@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261222220459';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261227120324';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -1696,10 +1696,55 @@ $('yrGo').addEventListener('click', () => {
     const k = kept?.[g.root], n = Math.min(max, Math.max(k || 0, auto));
     return { g, max, on: kept && g.root in kept ? k > 0 : n > 0, n: n || max, film: isFilm(g) };
   }).filter(x => x.max).sort((a, b) => b.on - a.on || b.g.updated - a.g.updated);
-  yr = { y, i: 0, xs }; drawYear(); openSheet($('year'));
+  yr?.tl?.kill(); yr = { y, i: 0, xs }; loadGsap(); drawYear(); openSheet($('year'));
 });
-const yearBack = () => { if (!yr?.i) return false; yr.i--; drawYear(); return true; };
+const yearBack = () => { if (!yr?.i) return false; yearGo(-1); return true; };
 const YEAR_END = 5;
+// GSAP plays the story screens. It loads while the person fills in the choice screen; without it (offline,
+// or « réduire les animations » on the phone) every screen simply shows as it is.
+const gs = () => window.gsap && !matchMedia('(prefers-reduced-motion: reduce)').matches ? window.gsap : null;
+function loadGsap() { if (window.gsap || $('gsapJs')) return; const s = document.createElement('script'); s.id = 'gsapJs'; s.src = 'gsap-3.15.1.min.js'; s.onerror = () => s.remove(); document.head.append(s); }
+// Next leaves to the left and back to the right, quicker than the new screen comes in. Tapping again meanwhile only moves the target.
+function yearGo(d) {
+  const my = yr, g = gs(); yr.i = Math.max(0, Math.min(YEAR_END, yr.i + d)); if (yr.out) return;
+  yr.tl?.kill(); if (!g) { drawYear(d); return; }
+  yr.out = g.to($('yrBody').querySelector('.yr-pg'), { x: -20 * d, autoAlpha: 0, duration: 0.12, ease: 'power1.out', onComplete() { my.out = null; if (yr === my) drawYear(d); } });
+}
+function yearPlay(dir) {
+  const g = gs(), i = yr.i; if (!g || !i) return;
+  const b = $('yrBody'), q = s => b.querySelectorAll(s), h = $('yrT'), OFF = 'transform,opacity,visibility';
+  const tl = yr.tl = g.timeline({ defaults: { duration: 0.4, ease: 'power3.out', clearProps: OFF } });
+  const up = (els, at, more) => tl.from(els, { y: 18, autoAlpha: 0, ...more }, at);
+  // Every number of a text climbs from 0 to its value, the words around it stay put.
+  const count = (el, at, duration) => {
+    const t = el.textContent, o = { k: 0 }, put = () => { el.textContent = o.k < 1 ? t.replace(/\d+(?:[\u00a0\u202f.]\d{3})*/g, m => nf(Math.round(m.replace(/\D/g, '') * o.k))) : t; };
+    if (el === h) { h.style.minHeight = h.offsetHeight + 'px'; h.setAttribute('aria-label', t); }
+    put(); tl.to(o, { k: 1, duration, ease: 'power2.out', clearProps: '', onUpdate: put }, at);
+  };
+  const letters = at => {
+    const t = h.textContent.normalize('NFC'); h.setAttribute('aria-label', t);
+    h.innerHTML = `<span aria-hidden="true">${t.split(' ').map(w => `<span class="yr-w">${[...w].map(c => `<i>${esc(c)}</i>`).join('')}</span>`).join(' ')}</span>`;
+    tl.from(h.querySelectorAll('i'), { y: 26, autoAlpha: 0, stagger: { amount: Math.min(0.4, t.length * 0.035) } }, at);
+  };
+  if (dir > 0) tl.from(q('.yr-d i')[i - 1].firstChild, { scaleX: 0, transformOrigin: 'left', duration: 0.3 }, 0);
+  if (i < YEAR_END) tl.from(b.querySelector('.yr-pg'), { x: 24 * dir, duration: 0.3 }, 0);
+  const ps = q('.yr-p');
+  if (i === 1) {
+    tl.from(q('.yr-m .poster'), { y: 40, scale: 0.9, rotation: k => k % 2 ? 4 : -4, autoAlpha: 0, duration: 0.5, ease: 'back.out(1.5)', stagger: 0.09 }, 0);
+    up(ps[0], 0.45); up(h, 0.55); count(h, 0.6, 1.3); up(ps[1], 1.25);
+  } else if (i === 2) {
+    up(ps, 0); letters(0.12); up(q('.yr-g li'), 0.45, { stagger: 0.08 });
+    tl.from(q('.yr-g u'), { scaleX: 0, transformOrigin: 'left', duration: 0.8, stagger: 0.08 }, 0.55);
+    q('.yr-g b').forEach((el, k) => count(el, 0.55 + k * 0.08, 0.7));
+  } else if (i === 3) {
+    tl.from(q('.yr-b .poster'), { y: 60, scale: 0.9, rotation: -6, autoAlpha: 0, duration: 0.6, ease: 'back.out(1.4)' }, 0);
+    up(ps[0], 0.35); letters(0.45); up(ps[1], 0.85); count(ps[1], 0.85, 0.8);
+  } else if (i === 4) {   // from the last to the first, who gets a little nod
+    const li = q('.yr-t li'), n = li.length; up(h, 0); up(li, 0.2, { y: 30, stagger: { each: 0.16, from: 'end' } });
+    tl.to(li[0].querySelector('.poster'), { scale: 1.12, duration: 0.16, repeat: 1, yoyo: true, ease: 'power2.out' }, 0.45 + n * 0.16);
+  }
+  yr.seen ||= new Set(); if (yr.seen.has(i)) tl.timeScale(2); yr.seen.add(i);
+}
 function yearSum() {
   const xs = yr.xs.filter(x => x.on), gen = {}; let eps = 0, min = 0;
   for (const x of xs) {
@@ -1713,7 +1758,7 @@ function yearSum() {
 const yImg = (x, big) => `<span class="poster" style="--pc:${esc(x.g.color || '#2b3a5e')}">${x.g.cover ? `<img src="${esc(x.g.cover)}" alt="" ${big ? '' : 'loading="lazy"'}>` : ''}</span>`;
 const nAnime = n => `${n} animé${n > 1 ? 's' : ''}`;
 const partsOf = s => [nAnime(s.xs.length), s.eps ? `${nf(s.eps)} épisode${s.eps > 1 ? 's' : ''}` : '', s.films ? `${s.films} film${s.films > 1 ? 's' : ''}` : ''].filter(Boolean);
-function drawYear() {
+function drawYear(dir = 1) {
   const b = $('yrBody'), { y, i } = yr; $('year').classList.toggle('story', i > 0);
   if (!i) {
     b.innerHTML = `<div class="dh plain"><h2 id="yrT">Mon bilan ${y}</h2><p>Coche ce que tu as regardé en ${y}, et combien d'épisodes.</p><button class="x" type="button" data-close aria-label="Fermer">×</button></div>
@@ -1727,10 +1772,10 @@ function drawYear() {
     : i === 3 ? `<div class="yr-b">${yImg(s.long, 1)}</div><p class="yr-p">Ton marathon</p><h2 id="yrT" class="sm">${esc(s.long.g.name)}</h2><p class="yr-p">${s.long.film ? '' : nEps(s.long.n) + ', '}${span2(Math.round(s.long.min))}</p>`
     : i === 4 ? `<h2 id="yrT" class="sm">${s.noted ? 'Tes préférés' : 'Tes plus regardés'}</h2><ol class="yr-t">${s.top.map(x => `<li>${yImg(x, 1)}<b>${esc(x.g.name)}</b>${noteOf(x.g) ? `<span>${noteOf(x.g)}/20</span>` : ''}</li>`).join('')}</ol>`
     : `<h2 id="yrT" class="vh">Ton bilan en image</h2><canvas id="yrC" width="1080" height="1920" role="img" aria-label="${esc(`Mon année ${y} : ${span2(s.min)}, ${partsOf(s).join(', ')}. ${s.top.map(x => x.g.name).join(', ')}`)}"></canvas><p class="yr-s" id="yrS"></p>`;
-  b.innerHTML = `<div class="yr-d" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= i ? 'on' : ''}"></i>`).join('')}</div><button class="x" type="button" data-close aria-label="Fermer">×</button>
+  b.innerHTML = `<div class="yr-d" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => `<i>${k <= i ? '<u></u>' : ''}</i>`).join('')}</div><button class="x" type="button" data-close aria-label="Fermer">×</button>
     <div class="yr-pg">${page}</div><div class="yr-f"><button class="btn ghost" type="button" data-yr="back">Retour</button>${i < YEAR_END ? '<button class="btn main" type="button" data-yr="next">Suivant</button>' : ''}</div>`;
   $('year').scrollTop = 0; (b.querySelector('[data-yr=next]') || b.querySelector('[data-yr=back]')).focus({ preventScroll: true });
-  if (i === YEAR_END) yearImage();
+  yearPlay(dir); if (i === YEAR_END) yearImage();
 }
 function yearBtn() { const n = yr.xs.filter(x => x.on).length, t = $('yrBody').querySelector('[data-yr=go]'); t.disabled = !n; t.textContent = n ? `Voir mon bilan (${nAnime(n)})` : 'Coche au moins un animé'; }
 $('year').addEventListener('input', e => {
@@ -1740,12 +1785,12 @@ $('year').addEventListener('input', e => {
 });
 $('year').addEventListener('change', e => { if (e.target.dataset.yn) e.target.value = yr.xs[e.target.dataset.yn].n; });
 $('year').addEventListener('click', e => {
-  const t = e.target.closest('button'); if (!t) return;
+  const t = e.target.closest('button'); if (!t) { if (yr?.i && yr.tl?.isActive()) yr.tl.progress(1); return; }   // a tap shows everything at once
   if (t.dataset.close != null) shut($('year'));
   else if (t.dataset.yr === 'go') {
     const all = LS.get('ma.year', {}); all[yr.y] = Object.fromEntries(yr.xs.map(x => [x.g.root, x.on ? x.n : 0])); LS.set('ma.year', all);
     yr.s = yearSum(); yr.i = 1; drawYear();
-  } else if (t.dataset.yr === 'next') { yr.i++; drawYear(); } else if (t.dataset.yr === 'back') yearBack();
+  } else if (t.dataset.yr === 'next') yearGo(1); else if (t.dataset.yr === 'back') yearBack();
   else if (t.id === 'yrShare') navigator.share({ files: [yr.file], title: `Mon année ${yr.y} en animés` }).catch(() => { });
 });
 // The picture to share, 1080 × 1920 like a story. Posters come from AniList's server, which allows it.
@@ -1775,6 +1820,7 @@ async function yearImage() {
   c.font = `800 48px ${SE}`; const yx = L + W - c.measureText('Yume').width;
   c.save(); c.translate(yx - 84, 1696); c.scale(0.92, 0.92); c.fillStyle = GOLD; c.fill(new Path2D('M32 22 Q28 20 28 25 L28 71 Q28 76 32 74 L74 51 Q78 48 74 45 Z')); c.restore();
   text('Yume', yx, 1756, `800 48px ${SE}`, INK);
+  cv.classList.add('in'); gs()?.from(cv, { y: 44, scale: 0.92, rotation: -2, autoAlpha: 0, duration: 0.6, ease: 'back.out(1.3)', clearProps: 'transform,opacity,visibility' });
   const blob = await new Promise(ok => { try { cv.toBlob(ok, 'image/png'); } catch { ok(null); } }); if (yr !== my || !$('yrS')) return;
   const name = `Yume ${my.y}.png`, app = window.Capacitor?.isNativePlatform?.(); if (blob) my.file = new File([blob], name, { type: 'image/png' });
   const can = blob && !app && navigator.canShare?.({ files: [my.file] });
