@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261227120324';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261227121047';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -625,8 +625,8 @@ function render() {
 const secOpen = { sum: true, seasons: true, info: false, where: true, notes: false, ...LS.get('ma.sections', {}) };
 let sumOpen = false;
 const sec = (key, title, sub, body) => `<details class="sec" data-sec="${key}" ${secOpen[key] ? 'open' : ''}><summary><span class="sec-t">${title}</span><span class="sec-s">${esc(sub)}</span><span class="chev" aria-hidden="true"></span></summary><div class="sec-b">${body}</div></details>`;
-function openDetail(root) {
-  if (+root !== openRoot) sumOpen = false; openRoot = +root; drawDetail(); openSheet($('detail')); fitSum();
+function openDetail(root, from) {
+  const was = $('detail').open; if (+root !== openRoot) sumOpen = false; openRoot = +root; drawDetail(); openSheet($('detail')); fitSum(); if (!was) { flyFrom = null; if (from) flyIn(from); }
   const g = buildGroups().find(x => x.root === +root);
   if (g && !beOf(g.root)) beLook([beItem(g)]).then(n => { if (n && beOf(g.root) && openRoot === +root && $('detail').open) { const d = $('detail'), y = d.scrollTop; drawDetail(); d.scrollTop = y; fitSum(); render(); } });
 }
@@ -770,7 +770,8 @@ $('detail').addEventListener('click', async e => {
     render();
   }
 });
-$('detail').addEventListener('close', () => { const n = $('dNotes'); if (n) { clearTimeout(noteT); saveNote(+n.dataset.mid, n.value); } openRoot = null; });
+$('detail').addEventListener('close', () => { if ($('detail').open) return;   // a late signal: another anime is open already
+  const n = $('dNotes'); if (n) { clearTimeout(noteT); saveNote(+n.dataset.mid, n.value); } openRoot = null; });
 
 /* ---------- add one ---------- */
 let cands = [], candsSure = true, picked = null, reqN = 0;
@@ -1954,6 +1955,7 @@ function unstep() { if (!pickedStep) return; pickedStep = false; depth--; ignore
 // Close with the exit motion, then really close.
 function shut(d) {
   if (!d.open || d.classList.contains('closing')) return;
+  if (d.id === 'detail') flyOut(d);
   d.classList.add('closing');
   setTimeout(() => { d.close(); d.classList.remove('closing'); d.style.transform = ''; }, 240);
 }
@@ -1970,6 +1972,49 @@ addEventListener('popstate', () => {
   if (prev?.()) { history.pushState({ sheet: d.id }, ''); depth++; return; }
   shut(d);
 });
+// The poster you touch grows into the top of its sheet; when the sheet closes, it goes back to its card, faster.
+// A copy does the trip above everything (a popover, so it passes over the sheet too); only transform, clip-path and opacity move.
+const EASE = 'cubic-bezier(0.23, 1, 0.32, 1)', DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
+let flight = null, flyFrom = null;   // flight: stops the trip under way
+const canFly = () => !!HTMLElement.prototype.showPopover && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+const onScreen = el => { const r = el.getBoundingClientRect(); return r.width > 20 && r.top > -r.height / 2 && r.bottom < innerHeight + r.height / 2 && r.left > -r.width / 2 && r.right < innerWidth + r.width / 2; };
+function flyCopy(el, box) {
+  const r = el.getBoundingClientRect(), w = r.width, h = r.height, c = el.cloneNode(true), d = $('detail');
+  c.classList.add('fly'); c.popover = 'manual'; c.setAttribute('aria-hidden', 'true'); c.style.width = w + 'px'; c.style.height = h + 'px';
+  for (const im of c.matches('img') ? [c] : c.querySelectorAll('img')) { im.loading = 'eager'; im.decoding = 'sync'; }
+  document.body.append(c); c.showPopover(); el.style.visibility = 'hidden';
+  // The same crop as the picture at the top of the sheet (cover, center 25%).
+  const k = Math.max(box.w / w, box.h / h), x = (w - box.w / k) / 2, y = h - box.h / k, cr = parseFloat(getComputedStyle(d).borderTopLeftRadius) / k || 0, r0 = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+  const t = [], me = flight = () => { t.forEach(clearTimeout); c.remove(); el.style.visibility = ''; d.classList.remove('fly-in'); if (flight === me) flight = null; };
+  return { c, me, later: (f, ms) => t.push(setTimeout(f, ms)),
+    card: { transform: `translate(${r.left}px,${r.top}px) scale(1)`, clipPath: `inset(0px 0px 0px 0px round ${r0}px ${r0}px ${r0}px ${r0}px)` },
+    top: { transform: `translate(${box.x - x * k}px,${box.y - y * k / 4}px) scale(${k})`, clipPath: `inset(${y / 4}px ${x}px ${y * 3 / 4}px ${x}px round ${cr}px ${cr}px 0px 0px)` },
+    words(a, b, o) {   // the title and the shade of the card, which the sheet does not have
+      for (const s of c.children) if (s.tagName !== 'IMG') s.animate({ opacity: [a, b] }, { fill: 'both', ...o });
+      if (!c.matches('img')) c.animate({ opacity: [a, b] }, { fill: 'both', pseudoElement: '::after', ...o });
+    } };
+}
+function flyIn(el) {
+  flight?.(); flyFrom = null; const d = $('detail'), h = d.querySelector('.dh.photo');
+  if (!h || !canFly() || !onScreen(el) || !(el.matches('img') || el.querySelector('img'))) return;
+  flyFrom = el; const ms = phone.matches ? 400 : 300;
+  const f = flyCopy(el, { x: d.offsetLeft, y: d.offsetTop, w: h.offsetWidth, h: h.offsetHeight });   // offsets: where the sheet will be, not where its own motion has it now
+  d.classList.add('fly-in');
+  f.c.animate([f.card, f.top], { duration: ms, easing: phone.matches ? DRAWER : EASE, fill: 'both' });
+  f.words(1, 0, { duration: 140, easing: 'ease-out' });
+  f.later(() => { d.classList.remove('fly-in'); f.c.animate({ opacity: [1, 0] }, { duration: 160, easing: 'ease-out', fill: 'both' }); }, ms * 0.75);
+  f.later(f.me, ms * 0.75 + 160);
+}
+function flyOut(d) {
+  flight?.(); const h = d.querySelector('.dh.photo'); if (!h || !canFly() || d.scrollTop > 80) return;
+  const el = [flyFrom, ...document.querySelectorAll(`[data-root="${openRoot}"] .poster,[data-hero="${openRoot}"] .poster,[data-hero="${openRoot}"]>img`)].find(x => x?.isConnected && x.closest(`[data-root="${openRoot}"],[data-hero="${openRoot}"]`) && onScreen(x) && (x.matches('img') || x.querySelector('img')));
+  if (!el) return;
+  const b = h.getBoundingClientRect(), f = flyCopy(el, { x: b.left, y: b.top, w: b.width, h: b.height });
+  f.c.animate([f.top, f.card], { duration: 240, easing: EASE, fill: 'both' });
+  f.c.animate({ opacity: [0, 1] }, { duration: 80, easing: 'ease-out', fill: 'both' });
+  f.words(0, 1, { delay: 80, duration: 140, easing: 'ease-out' });
+  f.later(f.me, 245);
+}
 // On a phone, pull a sheet down from its top to close it.
 const phone = matchMedia('(max-width: 600px)');
 function swipeable(d) {
@@ -2012,7 +2057,7 @@ CapApp?.addListener?.('backButton', () => {
 let toastT;
 function toast(msg) { $('toast').textContent = msg; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 3800); }
 document.addEventListener('click', e => {
-  const c = e.target.closest('.card,[data-hero]'); if (c) { openDetail(c.dataset.root || c.dataset.hero); return; }
+  const c = e.target.closest('.card,[data-hero]'); if (c) { openDetail(c.dataset.root || c.dataset.hero, c.querySelector('.poster,img')); return; }
   const f = e.target.closest('[data-f]');
   if (f) {
     const was = filter; filter = f.dataset.f === 'list' ? listFilter : f.dataset.f; if (!PAGES.has(filter)) listFilter = filter; render();
