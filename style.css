@@ -635,3 +635,33 @@ footer .more{padding:0;min-height:0;font-size:inherit}
   .yr-d{padding-top:calc(12px + var(--safe-t))}#year.story .x{top:calc(22px + var(--safe-t))}
   .yr-pg{padding-inline:20px}.yr-box .btn{width:100%}
 }
+
+/* « À la une », at the top of Découvrir: the poster on a phone, the wide picture on a computer.
+   The picture is taller than its frame and slides down a little while the page scrolls (no script). */
+#recTop:empty{display:none}
+.une{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;min-height:440px;margin-bottom:34px;border-radius:14px;background:#081A30;color:#fff}
+.une.off{align-items:center;justify-content:center;background:var(--paper);color:var(--soft)}
+.une-i img{position:absolute;left:0;top:-16%;width:100%;height:116%;object-fit:cover;object-position:center 20%}
+.une::after{content:"";position:absolute;inset:0 0 -1px;background:linear-gradient(90deg,#081A30e6 0%,#081A30a8 38%,#081A3000 72%),linear-gradient(0deg,#081A30cc 0%,#081A3000 55%)}
+.une.off::after{display:none}
+.une:has(.syn.open)::after{background:#081A30d9}
+.une-t{position:relative;z-index:1;max-width:600px;padding:36px;display:grid;gap:10px;justify-items:start}
+.recs .une h2{padding-bottom:.14em;margin-bottom:-.14em;font-size:clamp(32px,4.4vw,50px);line-height:1.08;text-wrap:balance;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.une-t p{margin:0;color:#ffffffe0}
+.une-t .syn{font-size:15px;line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden;cursor:pointer}
+.une-t .syn.open{display:block;-webkit-line-clamp:unset;line-clamp:none}
+.une .tag{border-color:#ffffff73;color:#fff}.une .lang{color:#ffffffd1}
+.une-b{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.une-b .btn{min-height:46px}.une-b .btn.ghost{color:#fff;border-color:#ffffff73;background:#081A3066}
+@media(max-width:700px){
+  body.discover .recs{padding-top:0}
+  #recTop{padding:0}
+  .une{min-height:min(540px,66svh);margin-bottom:26px;border-radius:0}
+  .une:not(:has(.syn.open))::after{background:linear-gradient(0deg,#081A30 0%,#081A30f0 26%,#081A30a6 50%,#081A3000 82%)}
+  .une-t{padding:120px 16px 20px}.une-t .syn{-webkit-line-clamp:2;line-clamp:2}
+  .une-b{width:100%}.une-b .btn{flex:1}
+}
+@supports(animation-timeline:scroll()){@media(prefers-reduced-motion:no-preference){
+  .une-i img{animation:une-drift linear both;animation-timeline:scroll(root);animation-range:0 640px}
+  @keyframes une-drift{to{transform:translateY(13.7%)}}
+}}

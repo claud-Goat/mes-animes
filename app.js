@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261227121047';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261227121610';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -252,7 +252,7 @@ function setLand(k) {
   if (!LANDS[k]) return;
   const same = k === land; land = k; LS.set('ma.land', k); drawLand(); if (same) return;
   for (const id of Object.keys(be)) delete be[id];
-  LS.set('ma.be', be); jwStop = 0; $('recOut').innerHTML = ''; render();
+  LS.set('ma.be', be); jwStop = 0; $('recOut').innerHTML = $('recTop').innerHTML = ''; render();
 }
 const be = LS.get('ma.be', {});   // AniList id -> { t: when, m: found on JustWatch, fr: summary in French, o: [{ k, n, u }] platforms in Belgium }
 let jwStop = 0;   // after a failure, JustWatch is left alone until then: asking again at once would never end
@@ -1118,7 +1118,7 @@ const beFirst = async (lists, mine) => { const xs = lists.flat().filter(r => bas
 // With a dub chosen, check the dubs of every proposal first (once a month for each anime).
 const dubFirst = async (lists, mine) => { if (!recDub.size) return; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je vérifie les doublages…')}</div>`; await loadDubs(lists.flat().filter(r => baseRec(r, mine)).map(r => r.id)); };
 $('recDub').addEventListener('change', e => { e.target.checked ? recDub.add(e.target.value) : recDub.delete(e.target.value); menuLabels(); recAgain(); });
-const REC_D = REC + ' description(asHtml:false)';
+const REC_D = REC + ' description(asHtml:false) bannerImage coverImage{extraLarge}';
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 // AniList's seasons: winter is January to March, spring April to June, summer July to September, fall October to December.
 const seasonOf = d => ({ s: ['WINTER', 'SPRING', 'SUMMER', 'FALL'][Math.floor(d.getMonth() / 3)], y: d.getFullYear() });
@@ -1154,6 +1154,17 @@ document.addEventListener('click', e => {
   const row = b.parentElement.firstElementChild;
   row.scrollBy({ left: b.dataset.rail * Math.max(180, row.clientWidth * 0.8), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 });
+// « À la une »: one proposal in large at the top of the tab. Another one each day, among the five best that have a wide picture.
+function pickUne(list) { const xs = list.filter(r => r.bannerImage && r.coverImage?.extraLarge).slice(0, 5); return xs[Math.floor(Date.now() / 864e5) % xs.length] || null; }
+function drawUne(r) {
+  if (!r) { $('recTop').innerHTML = ''; return; }
+  const t = r.title.english || r.title.userPreferred || r.title.romaji, fr = beOf(r.id)?.fr || trDone['m' + r.id] || '', syn = fr || plainText(r.description).replace(/\s+/g, ' '), ps = recPlats(r);
+  $('recTop').innerHTML = `<article class="une"><picture class="une-i"><source media="(min-width:701px)" srcset="${esc(r.bannerImage)}"><img src="${esc(r.coverImage.extraLarge)}" alt="" fetchpriority="high"></picture>
+    <div class="une-t"><h2>${esc(t)}</h2><p>${esc([r.startDate?.year, ...(r.genres || []).map(x => GENRES[x]).filter(Boolean).slice(0, 3)].filter(Boolean).join(', '))}</p>
+    ${syn ? `<p class="syn" lang="${fr ? 'fr' : 'en'}" data-id="${r.id}" title="Toucher pour lire la suite">${esc(syn)}</p>` : ''}
+    <div class="tags">${ps.slice(0, 3).map(n => `<span class="tag">${esc(n)}</span>`).join('')}</div>${langBox([r.id], subsOf(ps))}
+    <div class="une-b"><button class="btn main" type="button" data-rec="${r.id}" aria-label="Ajouter ${esc(t)} à « À regarder »">+ À regarder</button>${trailerBtn(r.trailer && { id: String(r.trailer.id), site: r.trailer.site }, t)}</div></div></article>`;
+}
 const shelfHtml = s => `<section class="shelf"><div class="sh"><h3>${esc(s.t)}</h3>${s.sub ? `<p>${esc(s.sub)}</p>` : ''}</div>${rail(`<div class="row" role="list" aria-label="${esc(s.t)}">${s.items.map(recCard).join('')}</div>`)}</section>`;
 $('recBtn').addEventListener('click', async () => {
   const gs = buildGroups(), mine = new Set(gs.flatMap(g => g.seasons.map(s => s.m.id))), me = taste();
@@ -1161,6 +1172,7 @@ $('recBtn').addEventListener('click', async () => {
   const recent = gs.filter(g => g.cat !== 'todo').sort((a, b) => b.updated - a.updated).slice(0, 6);
   const base = [...recent, ...gs.filter(g => !recent.includes(g) && noteOf(g) >= 15).sort((a, b) => noteOf(b) - noteOf(a) || b.updated - a.updated).slice(0, 4)];
   $('recBtn').disabled = true; $('recOut').innerHTML = `<div style="margin-top:18px">${wait('Je cherche…')}</div>`;
+  if (!$('recTop').innerHTML) $('recTop').innerHTML = `<div class="une off">${wait('Je te choisis un animé…')}</div>`;   // its place is kept: nothing jumps when it comes
   try {
     if (recGenre.size) {
       // Genres: the most popular anime that have them all, those closest to your taste first.
@@ -1170,8 +1182,8 @@ $('recBtn').addEventListener('click', async () => {
       await dubFirst([d.Page.media], mine);
       const rs = d.Page.media.filter(r => keepRec(r, mine)), top = Math.max(1, ...rs.map(r => r.popularity || 0));
       const list = rs.map(r => ({ r, s: 0.55 * fitTaste(r, me).s / 0.6 + 0.45 * Math.sqrt((r.popularity || 0) / top) })).sort((a, b) => b.s - a.s).slice(0, 18);
-      setTimeout(fillLangs);
-      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé ${inLand()} ${recGenre.size > 1 ? 'avec tous ces genres' : 'dans ce genre'}${recDub.size ? ' et ce doublage' : ''} pour l'instant : ${recGenre.size + recDub.size > 1 ? 'décoche un filtre' : 'essaie un autre genre'}.</p>`;
+      const une = pickUne(list.map(x => x.r)); drawUne(une); setTimeout(fillLangs);
+      $('recOut').innerHTML = list.length ? `<div class="rgrid">${list.filter(x => x.r !== une).map(x => recCard(x.r)).join('')}</div>` : `<p class="muted" style="margin-top:16px">Rien trouvé ${inLand()} ${recGenre.size > 1 ? 'avec tous ces genres' : 'dans ce genre'}${recDub.size ? ' et ce doublage' : ''} pour l'instant : ${recGenre.size + recDub.size > 1 ? 'décoche un filtre' : 'essaie un autre genre'}.</p>`;
       return;
     }
     // Shelves, like Crunchyroll: ideas from what fans of your anime liked, then themes of the moment.
@@ -1233,12 +1245,13 @@ $('recBtn').addEventListener('click', async () => {
       { t: 'Les incontournables', sub: 'Les mieux notés de tous les temps', items: topItems },
       { t: 'Des films à voir', sub: 'Les films les mieux notés', items: films },
     ].filter(s => s?.items?.length);
+    const une = pickUne(inspired.length ? inspired : topItems.length ? topItems : nowItems); drawUne(une); for (const s of shelves) s.items = s.items.filter(x => x !== une);
     setTimeout(fillLangs);
     $('recOut').innerHTML = shelves.length ? shelves.map(shelfHtml).join('') : `<p class="muted" style="margin-top:16px">${recDub.size ? 'Rien trouvé avec ce doublage pour l\'instant : décoche-le pour tout voir.' : 'Rien trouvé pour l\'instant : coche quelques saisons que tu as vues, ou choisis un genre.'}</p>`;
-  } catch (err) { $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
+  } catch (err) { $('recTop').innerHTML = ''; $('recOut').innerHTML = `<p class="warn" style="margin-top:16px">${esc(errText(err))}</p>`; }
   finally { $('recBtn').disabled = false; if (recMore) { recMore = false; $('recBtn').click(); } }
 });
-for (const box of [$('recOut')]) box.addEventListener('click', async e => {
+for (const box of [$('recOut'), $('recTop')]) box.addEventListener('click', async e => {
   const syn = e.target.closest('.syn');
   if (syn) {
     for (const o of box.querySelectorAll('.syn.open')) if (o !== syn) o.classList.remove('open');
