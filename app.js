@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261227124443';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261231144621';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -274,13 +274,13 @@ function jwMatch(edges, x) {
   return edges.map(e => e.node).find(n => (n.objectType === 'MOVIE') === !!x.movie && (!x.year || !n.content?.originalReleaseYear || Math.abs(n.content.originalReleaseYear - x.year) <= 1)
     && [n.content?.title, n.content?.originalTitle, n.content?.title?.split(':')[0]].map(s => norm(s || '')).some(t => names.has(t)));
 }
-const fieldsJW = c => `edges{node{objectType content(country:${c},language:"fr"){title originalTitle originalReleaseYear shortDescription} offers(country:${c},platform:WEB){monetizationType package{clearName technicalName} standardWebURL}}}`;
+const fieldsJW = c => `edges{node{objectType content(country:${c},language:"fr"){title originalTitle originalReleaseYear shortDescription} offers(country:${c},platform:WEB){monetizationType package{clearName technicalName} standardWebURL} ... on Show{seasons{content(country:${c},language:"fr"){seasonNumber originalReleaseYear} totalEpisodeCount offers(country:${c},platform:WEB,filter:{packages:["prv"]}){standardWebURL}}}}}`;
 // Ask for the anime not checked these last two weeks, 15 at a time. Returns how many it checked.
 async function beLook(items) {
   if (now() < jwStop) return 0;
   const c = land;
   const fresh = Date.now() - BE_DAYS * 864e5, seen = new Set();
-  const need = items.filter(x => x && x.id && x.title && !(be[x.id]?.t > fresh) && !seen.has(x.id) && seen.add(x.id));
+  const need = items.filter(x => x && x.id && x.title && !(be[x.id]?.t > fresh && (be[x.id].v === 2 || !be[x.id].o.some(y => y.k === PRIME))) && !seen.has(x.id) && seen.add(x.id));
   const parts = []; for (let i = 0; i < need.length; i += 15) parts.push(need.slice(i, i + 15));
   try {
     for (let i = 0; i < parts.length; i += 3) await Promise.all(parts.slice(i, i + 3).map(async part => {
@@ -294,7 +294,9 @@ async function beLook(items) {
           if (!['FLATRATE', 'FREE', 'ADS'].includes(f.monetizationType) || (/^amazon/.test(k) && k !== 'amazonprimevideo') || /withads$/.test(k) || o.some(y => y.k === k)) continue;
           o.push({ k, n: f.package.clearName, u: f.standardWebURL });
         }
-        be[x.id] = { t: Date.now(), m: !!n, fr: n?.content?.shortDescription || '', o };
+        const ss = !o.some(y => y.k === PRIME) ? [] : (n.seasons || []).filter(z => z.content?.seasonNumber > 0).sort((a, b) => a.content.seasonNumber - b.content.seasonNumber)
+          .map(z => ({ n: z.content.seasonNumber, y: z.content.originalReleaseYear || 0, e: z.totalEpisodeCount || 0, u: z.offers?.[0]?.standardWebURL || '' }));
+        be[x.id] = { v: 2, t: Date.now(), m: !!n, fr: n?.content?.shortDescription || '', o, ...(ss.some(z => z.u) ? { s: ss } : {}) };
       });
     }));
   } catch { jwStop = now() + 10 * 60e3; }
@@ -305,6 +307,72 @@ async function beLook(items) {
   return need.length;
 }
 const beOf = id => (be[id]?.m ? be[id] : null);
+
+/* ---------- streaming buttons: the page of the anime, never an episode ---------- */
+// JustWatch's Crunchyroll link plays the first episode. AniList has the page of the series, often under an old
+// address (crunchyroll.com/one-piece) that sends on to /series/…: for these, the page it leads to. Crunchyroll
+// has no address for one season; Prime Video has one per season, Netflix and Disney+ one per anime.
+const PRIME = 'amazonprimevideo';
+const CR_PAGES = {
+  'code-geass': 'GY2P9ED0Y',
+  'arifureta-from-commonplace-to-worlds-strongest': 'G4PH0WXD1', 'attack-on-titan': 'GR751KNZY',
+  'banished-from-the-heros-party-i-decided-to-live-a-quiet-life-in-the-countryside': 'G9VHN974E', 'black-butler': 'GYQ43P3E6',
+  'blue-exorcist': 'G649PJ0JY', 'bofuri-i-dont-want-to-get-hurt-so-ill-max-out-my-defense': 'GKEH2G428',
+  'bottom-tier-character-tomozaki': 'GDKHZEWP9', 'bungo-stray-dogs': 'GR5VXQ8PR', 'classroom-of-the-elite': 'GRVN8MNQY',
+  'demon-slayer-kimetsu-no-yaiba': 'GY5P48XEY', 'dont-toy-with-me-miss-nagatoro': 'GQWH0M455', 'dr-stone': 'GYEXQKJG6',
+  'fairy-tail': 'G6DQDD3WR', 'fire-force': 'GYQWNXPZY', 'goblin-slayer': 'G6VDMN306', 'haganai': 'GYX0PN4MR',
+  'haikyu': 'GY8VM8MWY', 'horimiya': 'G9VHN9P43', 'hunter-x-hunter': 'GY3VKX1MR',
+  'in-another-world-with-my-smartphone': 'GYQ4ZWV46', 'inspectre': 'GYZJEEQGR',
+  'is-it-wrong-to-try-to-pick-up-girls-in-a-dungeon': 'G6DQN9KGR', 'jujutsu-kaisen': 'GRDV0019R',
+  'kaguya-sama-love-is-war': 'GRJ0J828Y', 'link-click': 'GP5HJ8E81', 'masamune-kuns-revenge': 'GYX02P3MR',
+  'mob-psycho-100': 'GY190DKQR', 'mushoku-tensei-jobless-reincarnation': 'G24H1N3MP', 'my-hero-academia': 'G6NQ5DWZ6',
+  'naruto-shippuden': 'GYQ4MW246', 'one-piece': 'GRMG8ZQZR', 'one-punch-man': 'G63K98PZ6', 'rent-a-girlfriend': 'G6QWV3976',
+  'saga-of-tanya-the-evil': 'GR9P57W96', 'science-fell-in-love-so-i-tried-to-prove-it': 'G6P5MMXV6',
+  'skeleton-knight-in-another-world': 'G8DHV7WJP', 'solo-leveling': 'GDKHZEJ0K', 'spy-x-family': 'G4PH0WXVJ',
+  'sword-art-online': 'GR49G9VP6', 'that-time-i-got-reincarnated-as-a-slime': 'GYZJ43JMR',
+  'the-ancient-magus-bride': 'GRZXQJJ8Y', 'the-case-study-of-vanitas': 'GEXH3W8DG',
+  'the-misfit-of-demon-king-academy': 'GY243NN0R', 'the-rising-of-the-shield-hero': 'G6W4QKX0R',
+  'to-your-eternity': 'GG5H5XMWV', 'tokyo-ghoul': 'G6NV7Z50Y', 'tonikawa-over-the-moon-for-you': 'GRWMGGQ86',
+  'tower-of-god': 'G6J0G49DR', 'trapped-in-a-dating-sim-the-world-of-otome-games-is-tough-for-mobs': 'G0XHWM0D3',
+  'uzaki-chan-wants-to-hang-out': 'GNVHKN7KZ', 'welcome-to-demon-school-iruma-kun': 'G6NVG970Y',
+};
+function crPage(url) {
+  let p; try { p = new URL(url).pathname.split('/').filter(Boolean); } catch { return null; }
+  if (/^[a-z]{2}(-[a-z]{2})?$/i.test(p[0] || '')) p.shift();
+  if (p[0] === 'series' && p[1]) return { u: 'https://www.crunchyroll.com/series/' + p.slice(1, 3).join('/'), sure: true };
+  if (!p[0] || p[0] === 'watch' || p[0] === 'search') return null;
+  const k = p[0].toLowerCase().replace(/-dubs$/, '');
+  return CR_PAGES[k] ? { u: `https://www.crunchyroll.com/series/${CR_PAGES[k]}/${k}`, sure: true } : { u: 'https://www.crunchyroll.com/' + p[0], sure: false };
+}
+// The season you are at, or the last one when all is seen.
+const seasonNow = g => seasonAt(g) || g.rel[g.rel.length - 1] || g.seasons[0];
+function crUrl(g, watch) {
+  const i = g.seasons.indexOf(seasonNow(g)), near = [...g.seasons.slice(0, i + 1).reverse(), ...g.seasons.slice(i + 1)];
+  const xs = near.flatMap(s => s.m.links.filter(l => /crunchyroll/i.test(l.site))).map(l => crPage(l.url)).filter(Boolean);
+  // A film has only its video. Without a known page, the search: better than an episode you did not ask for.
+  return (xs.find(x => x.sure) || xs[0])?.u || (g.seasons.every(s => s.m.format === 'MOVIE') && watch) || 'https://www.crunchyroll.com/search?q=' + encodeURIComponent(g.title);
+}
+// Your season among those of the platform, which are not always cut like AniList's (two halves in one season):
+// same number of seasons, else the episode you are at counted from the start, else the only season of that year, if you
+// are not past its end.
+function platSeason(g, ss) {
+  const tv = g.rel.filter(s => s.m.format !== 'MOVIE'), all = g.rel, at = all.indexOf(seasonNow(g));
+  const cur = all[at]?.m.format === 'MOVIE' ? all.slice(0, at).reverse().find(s => s.m.format !== 'MOVIE') || tv[0] : all[at];
+  if (!cur || !ss?.length) return null;
+  const i = tv.indexOf(cur); if (tv.length === ss.length) return ss[i];
+  const sum = xs => xs.reduce((a, b) => a + b, 0), mine = sum(tv.map(s => epsOut(s.m))), theirs = sum(ss.map(z => z.e));
+  if (mine && Math.abs(mine - theirs) <= mine * .1) {
+    let left = sum(tv.slice(0, i).map(s => epsOut(s.m))) + Math.min(epsSeenOf(cur) + 1, epsOut(cur.m) || 1);
+    return ss.find(z => (left -= z.e) <= 0) || ss[ss.length - 1];
+  }
+  const same = ss.filter(z => z.y && z.y === cur.m.year); return same.length === 1 && epsSeenOf(cur) < same[0].e ? same[0] : null;
+}
+function platLink(g, x) {
+  if (x.k === 'crunchyroll') return { u: crUrl(g, x.u) };
+  if (x.k === 'netflix') { const id = /\/title\/(\d+)/.exec(x.u)?.[1]; return { u: id ? 'https://www.netflix.com/title/' + id : x.u }; }
+  if (x.k === PRIME) { const z = platSeason(g, beOf(g.root)?.s); if (z?.u) return { u: z.u, n: beOf(g.root).s.length > 1 ? z.n : 0 }; }
+  return { u: x.u };
+}
 const beCR = id => { const b = beOf(id); return b ? b.o.some(x => x.k === 'crunchyroll') : null; };   // null : not known
 const beItem = g => ({ id: g.root, title: g.title, alt: g.romaji, year: media[g.root]?.year, movie: media[g.root]?.format === 'MOVIE' });
 const recItem = r => ({ id: r.id, title: r.title.english || r.title.userPreferred || r.title.romaji, alt: r.title.romaji, year: r.startDate?.year, movie: r.format === 'MOVIE' });
@@ -641,6 +709,7 @@ function drawDetail() {
     const x = sites.get(k); if (l.lang) x.langs.add(l.lang); if (!x.seasons.includes(s.label)) x.seasons.push(s.label);
   }
   if (!sites.has('crunchyroll')) sites.set('crunchyroll', { site: 'Crunchyroll', url: 'https://www.crunchyroll.com/search?q=' + encodeURIComponent(g.title), langs: new Set(), seasons: [], search: true });
+  else sites.get('crunchyroll').url = crUrl(g, sites.get('crunchyroll').url);
   const where = [...sites.values()].sort((a, b) => (/crunchyroll/i.test(b.site) ? 1 : 0) - (/crunchyroll/i.test(a.site) ? 1 : 0));
   const LANG = { French: 'français', English: 'anglais', Japanese: 'japonais', Spanish: 'espagnol', German: 'allemand', Italian: 'italien', Portuguese: 'portugais' };
   const nextTxt = g.air ? `${g.air.label} en diffusion` + (g.air.m.next ? `, épisode ${g.air.m.next.episode} le ${fmtDate(g.air.m.next.airingAt)}` : '')
@@ -682,7 +751,7 @@ function drawDetail() {
       </dl>
       <p class="legend">La frise sous l'affiche : barre pleine, saison vue ; remplie en partie, saison commencée ; vide, pas encore vue ; en tirets, annoncée ; en pointillés, suite probable mais pas encore annoncée.</p>`)}
     ${bg ? sec('where', 'Où regarder', bg.o.length ? bg.o.map(x => x.n).join(', ') : 'Pas en streaming ' + inLand(), bg.o.length
-      ? `<div class="where">${bg.o.map(x => `<a class="${x.k === 'crunchyroll' ? 'cr' : ''}" href="${esc(x.u)}" target="_blank" rel="noopener">${esc(x.n)}<span>Disponible ${inLand()}</span></a>`).join('')}</div>
+      ? `<div class="where">${bg.o.map(x => { const l = platLink(g, x); return `<a class="${x.k === 'crunchyroll' ? 'cr' : ''}" href="${esc(l.u)}" target="_blank" rel="noopener">${esc(x.n)}<span>${l.n ? `S'ouvre à la saison ${l.n}` : `Disponible ${inLand()}`}</span></a>`; }).join('')}</div>
       <p class="muted" style="margin:8px 0 0">D'après JustWatch, pour ${ofLand()}. La VF et les sous-titres dépendent de la plateforme : vérifie sur la page de l'animé.</p>`
       : `<p class="muted" style="margin:0">D'après JustWatch, cet animé n'est sur aucune plateforme de streaming ${inLand()} pour l'instant.</p><div class="where" style="margin-top:8px"><a class="cr" href="https://www.crunchyroll.com/search?q=${encodeURIComponent(g.title)}" target="_blank" rel="noopener">Crunchyroll<span>Chercher quand même</span></a></div>`)
     : sec('where', 'Où regarder', where.some(w => !w.search) ? where.filter(w => !w.search).map(w => w.site).join(', ') : 'Chercher sur Crunchyroll', where.length ? `<div class="where">${where.map(w => `<a class="${/crunchyroll/i.test(w.site) ? 'cr' : ''}" href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.site)}<span>${w.search ? 'Pas trouvé dans les infos d’AniList : chercher sur Crunchyroll' : esc(w.seasons.join(', '))}${w.langs.size ? ', ' + esc([...w.langs].map(l => LANG[l] || l).join(', ')) : ''}</span></a>`).join('')}</div>
