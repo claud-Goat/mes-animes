@@ -4,7 +4,7 @@
 const API = 'https://graphql.anilist.co';
 const CLIENT_ID_DEFAULT = '60722';           // l'ID du client API AniList de l'app (sa Redirect URL est HOME)
 const HOME = 'https://claud-goat.github.io/mes-animes/';
-const VERSION = '20261231144621';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
+const VERSION = '20261231151935';   // set by scripts/mettre-en-ligne.mjs at each publish                        // l'adresse où l'app est en ligne, ex. https://pseudo.github.io/mes-animes/
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -702,6 +702,7 @@ function drawDetail() {
   const g = buildGroups().find(x => x.root === openRoot), d = $('detail');
   if (!g) { shut(d); return; }
   const focused = document.activeElement?.id === 'dNotes', old = $('dNotes')?.value;
+  const at = $('detail').open ? [...$('detail').querySelectorAll('.eps[open]')].map(d => [d.dataset.eps, d.querySelector('.epgrid').scrollTop]) : [];
   const rootM = media[g.root], noteMid = (g.seasons.find(s => s.e) || g.seasons[0]).m.id;
   const sites = new Map();
   for (const s of g.seasons) for (const l of s.m.links) {
@@ -764,6 +765,8 @@ function drawDetail() {
     </div>
   </div>`;
   const n = $('dNotes'); n.value = focused ? old : (entries[noteMid]?.notes || ''); if (focused) n.focus();
+  // Redrawn while open (an episode ticked): each grid of episodes stays where it was.
+  for (const [id, y] of at) { const e = $('detail').querySelector(`.eps[data-eps="${id}"] .epgrid`); if (e) { e.scrollTop = y; e.dataset.kept = '1'; } }
   fitSum();
 }
 // « Lire la suite » shows only when the summary is really cut (measured once the sheet is on screen).
@@ -798,8 +801,26 @@ $('detail').addEventListener('click', e => {
   setProgress(openRoot, mid, k === p ? k - 1 : k);   // the last seen one again: unticks it
 });
 $('detail').addEventListener('change', e => { const t = e.target; if (t.dataset.mid && t.type === 'checkbox') toggleSeason(openRoot, +t.dataset.mid, t.checked); });
+// The grid of episodes scrolls to the last one seen, in its middle.
+function toMyEp(grid) {
+  const on = grid.querySelectorAll('.ep.on'), b = on[on.length - 1]; if (!b) return;
+  const a = grid.getBoundingClientRect(), r = b.getBoundingClientRect();
+  grid.scrollTop += r.top - a.top - (grid.clientHeight - r.height) / 2;
+}
 $('detail').addEventListener('toggle', e => {
-  const em = +e.target.dataset?.eps; if (em) { e.target.open ? openEps.add(em) : openEps.delete(em); return; }
+  const em = +e.target.dataset?.eps;
+  if (em) {
+    const d = e.target; if (!d.open) { openEps.delete(em); return; }
+    const mine = !openEps.has(em); openEps.add(em);   // unfolded by a touch, not drawn already open
+    const grid = d.querySelector('.epgrid'); if (mine || !grid.dataset.kept) toMyEp(grid);
+    // Then the sheet, once the grid is unfolded, so that all of it is in view.
+    if (mine) setTimeout(() => {
+      if (!d.isConnected || !d.open) return;
+      const sh = $('detail'), more = d.getBoundingClientRect().bottom + 12 - sh.getBoundingClientRect().bottom;
+      if (more > 0) sh.scrollBy({ top: more, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }, 320);
+    return;
+  }
   const k = e.target.dataset?.sec; if (!k) return;
   if (k === 'sum' && e.target.open) fitSum();
   secOpen[k] = e.target.open; LS.set('ma.sections', secOpen);
@@ -2220,4 +2241,20 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 SHEETS().forEach(d => d.addEventListener('close', () => setTimeout(reloadIfCalm, 400)));
 setInterval(checkVersion, 30 * 60e3);
 checkVersion();
+// After an update, a small card says once what is new (news.json, written by scripts/mettre-en-ligne.mjs):
+// everything since the version last seen on this device, three lines at most.
+async function showNews() {
+  const last = LS.get('ma.ver', ''), mine = !!token || Object.keys(entries).length > 0;
+  if (last === VERSION) return;
+  if (!last && !mine) { LS.set('ma.ver', VERSION); return; }   // the very first time: nothing is new
+  try {
+    const r = await fetch('news.json?v=' + VERSION); if (!r.ok) return;
+    const all = (await r.json()).filter(n => n.v <= VERSION), xs = (last ? all.filter(n => n.v > last) : all.slice(0, 1)).flatMap(n => n.t);
+    LS.set('ma.ver', VERSION); if (!xs.length) return;
+    $('newsList').innerHTML = xs.slice(0, 3).map(t => `<li>${esc(t)}</li>`).join('') + (xs.length > 3 ? `<li>Et ${xs.length - 3} autre${xs.length > 4 ? 's' : ''} nouveauté${xs.length > 4 ? 's' : ''}</li>` : '');
+    $('news').hidden = false;
+  } catch { }   // said the next time
+}
+$('newsOk').addEventListener('click', () => { $('news').hidden = true; });
+showNews();
 })();

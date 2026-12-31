@@ -670,3 +670,13 @@ footer .more{padding:0;min-height:0;font-size:inherit}
 .calf{flex-wrap:wrap;align-items:center;margin:0 0 14px}.calf .ms summary{min-width:240px}
 .calf .ms-p.one{max-height:min(420px,55vh)}
 .calf .ck{min-height:56px}.calf .ck img{width:32px;height:45px;flex:none;object-fit:cover;border-radius:4px;background:var(--line)}
+
+/* ---------- What is new, after an update ---------- */
+#news{position:fixed;right:20px;bottom:calc(20px + var(--safe-b));z-index:8;width:min(380px,calc(100vw - 24px));display:flex;align-items:center;gap:14px;padding:14px 14px 14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);box-shadow:0 14px 40px #0005;transition:opacity 220ms var(--ease-out),transform 220ms var(--ease-out)}
+#news[hidden]{display:none}
+#news>div{flex:1}
+#news ul{margin:4px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-size:14px;line-height:1.4;color:var(--soft)}
+#news .btn{flex:none}
+@starting-style{#news{opacity:0;transform:translateY(12px)}}
+@media(max-width:600px){#news{left:12px;right:12px;width:auto;bottom:calc(72px + var(--safe-b))}}
+@media(prefers-reduced-motion:reduce){#news{transition:opacity 220ms}@starting-style{#news{transform:none}}}
